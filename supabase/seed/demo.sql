@@ -5,6 +5,10 @@ begin;
 
 -- ── wipe ────────────────────────────────────────────────────────────────
 delete from approval_log; delete from claims; delete from leave_requests;
+delete from certificates; delete from photo_requests; delete from data_change_requests; delete from offboarding;
+delete from asset_requests; delete from asset_events; delete from assets;
+update warnings set replaced_by = null; delete from warnings; update contracts set replaced_by = null; delete from contracts;
+delete from promotions; delete from employee_documents;
 delete from shift_changes; delete from manpower_moves; delete from store_sales_hourly;
 delete from holidays where name like '%(demo)';
 delete from punches; delete from meetings; delete from attendance_corrections; delete from clock_codes;
@@ -254,6 +258,115 @@ begin
       exit;
     end if;
   end loop;
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+
+-- ── Phase 4: employee lifecycle (all made up) ─────────────────────────
+insert into ho_roles (name) values ('People & Talent Lead'), ('Finance Officer'), ('Finance Manager'), ('Operations Lead'), ('Marketing Officer')
+on conflict do nothing;
+
+-- Personal details: some filled, some left empty so Data Completeness has work to show.
+update employees e set birth_date = v.b::date, phone = v.ph, nik = v.nik, npwp = v.npwp, bpjs_kes = v.kes, bpjs_tk = v.tk,
+  bank_name = v.bank, bank_account = v.acct, address = v.addr, emergency_name = v.en, emergency_phone = v.ep
+from (values
+  ('rina@arusta.demo', '1996-03-14', '0812-1000-0001', '3171000000000001', '11.111.111.1-001.000', '0001000001', '1000000001', 'BCA', '1234500001', 'Jl. Contoh No. 1, Jakarta', 'Ibu Rina', '0812-1000-1001'),
+  ('budi@arusta.demo', '1995-07-02', null, null, null, '0001000002', null, 'Mandiri', null, null, null, null),
+  ('sari@arusta.demo', '2001-11-20', '0812-1000-0003', '3171000000000003', null, '0001000003', '1000000003', null, null, 'Jl. Contoh No. 3, Jakarta', 'Bapak Sari', '0812-1000-1003'),
+  ('dimas@arusta.demo', '1999-01-30', '0812-1000-0004', null, null, null, null, 'BRI', '1234500004', null, null, null),
+  ('fajar@arusta.demo', '1993-05-09', '0812-1000-0006', '3171000000000006', '11.111.111.1-006.000', '0001000006', '1000000006', 'BCA', '1234500006', 'Jl. Contoh No. 6, Jakarta', 'Ibu Fajar', '0812-1000-1006'),
+  ('lestari@arusta.demo', '1997-09-25', '0812-1000-0007', '3171000000000007', null, '0001000007', '1000000007', 'BNI', '1234500007', 'Jl. Contoh No. 7, Jakarta', null, null),
+  ('yoga@arusta.demo', '2002-02-17', '0812-1000-0008', null, null, null, null, null, null, null, null, null),
+  ('hendra@arusta.demo', '1994-12-01', '0812-1000-0010', '3171000000000010', '11.111.111.1-010.000', '0001000010', '1000000010', 'BCA', '1234500010', 'Jl. Contoh No. 10, Tangerang', 'Ibu Hendra', '0812-1000-1010'),
+  ('putri@arusta.demo', '2000-06-06', '0812-1000-0011', '3171000000000011', null, '0001000011', null, 'Mandiri', '1234500011', null, null, null),
+  ('maya@arusta.demo', (extract(year from wib_today()) - 34)::int || to_char(wib_today() + 2, '-MM-DD'), '0812-1000-0014', '3171000000000014', '11.111.111.1-014.000', '0001000014', '1000000014', 'BCA', '1234500014', 'Jl. Contoh No. 14, Jakarta', 'Bapak Maya', '0812-1000-1014'),
+  ('andre@arusta.demo', (extract(year from wib_today()) - 29)::int || to_char(wib_today() + 25, '-MM-DD'), '0812-1000-0015', '3171000000000015', null, '0001000015', '1000000015', 'BNI', '1234500015', null, null, null),
+  ('dewi@arusta.demo', '1988-02-11', '0812-1000-0016', '3171000000000016', '11.111.111.1-016.000', '0001000016', '1000000016', 'BCA', '1234500016', 'Jl. Contoh No. 16, Jakarta', 'Bapak Dewi', '0812-1000-1016')
+) v(email, b, ph, nik, npwp, kes, tk, bank, acct, addr, en, ep)
+where e.email = v.email;
+
+-- Fajar was promoted FT → Captain in mid-2024 (kept in the position history).
+update position_history set position = 'FT', to_date = '2024-06-30' where employee_id = (select id from employees where email = 'fajar@arusta.demo');
+insert into position_history (employee_id, position, from_date) select id, 'Captain', '2024-07-01' from employees where email = 'fajar@arusta.demo';
+insert into promotions (employee_id, from_position, to_position, effective_date, reason, status, applied_at, requested_by, requested_at, decided_by, decided_at)
+select e.id, 'FT', 'Captain', '2024-07-01', 'Ran Kemang well during the opening months', 'approved', '2024-07-01', u.user_id, '2024-06-20', m.user_id, '2024-06-24'
+from employees e, user_profiles u, user_profiles m
+where e.email = 'fajar@arusta.demo' and u.email = 'rudi.am@arusta.demo' and m.email = 'maya@arusta.demo';
+
+-- Contracts: a mix of permanent, fixed-term ending soon, past with no decision, and open probations.
+insert into contracts (employee_id, contract_type, start_date, end_date, probation_end, probation_result, status, note)
+select e.id, v.t, v.s, v.e, v.p, v.r, v.st, v.note
+from (values
+  ('rina@arusta.demo', 'permanent', date '2024-02-01', null::date, null::date, null, 'active', null),
+  ('fajar@arusta.demo', 'permanent', date '2023-11-07', null, null, null, 'active', null),
+  ('hendra@arusta.demo', 'permanent', date '2024-08-21', null, null, null, 'active', null),
+  ('budi@arusta.demo', 'permanent', date '2024-06-12', null, null, null, 'active', null),
+  ('maya@arusta.demo', 'permanent', date '2022-04-04', null, date '2022-07-04', 'passed', 'active', null),
+  ('dewi@arusta.demo', 'permanent', date '2021-09-13', null, null, null, 'active', null),
+  ('lestari@arusta.demo', 'fixed', date '2024-01-15', date '2025-01-14', null, null, 'superseded', 'First contract'),
+  ('lestari@arusta.demo', 'fixed', date '2025-01-15', wib_today() + 12, null, null, 'active', 'Renewal'),
+  ('sari@arusta.demo', 'fixed', date '2024-09-02', wib_today() + 150, date '2024-12-02', 'passed', 'active', null),
+  ('dimas@arusta.demo', 'fixed', date '2025-03-18', wib_today() - 3, null, null, 'active', null),
+  ('yoga@arusta.demo', 'fixed', date '2025-05-05', wib_today() + 200, wib_today() + 9, null, 'active', 'Probation extended once'),
+  ('nadia@arusta.demo', 'fixed', date '2025-02-10', wib_today() + 90, date '2025-05-10', 'passed', 'active', null),
+  ('putri@arusta.demo', 'fixed', date '2025-07-01', wib_today() + 14, date '2025-10-01', 'passed', 'active', null),
+  ('agus@arusta.demo', 'fixed', date '2025-11-03', wib_today() - 2, wib_today() + 30, 'ended', 'ended', 'Did not pass probation'),
+  ('andre@arusta.demo', 'fixed', date '2024-05-20', wib_today() + 160, wib_today() + 20, null, 'active', null)
+) v(email, t, s, e, p, r, st, note)
+join employees e on e.email = v.email;
+update contracts o set replaced_by = n.id from contracts n
+where o.status = 'superseded' and n.employee_id = o.employee_id and n.status = 'active';
+
+-- Leavers: Agus left two days ago (still holds his uniform); Putri leaves in two weeks.
+update employees set last_work_day = wib_today() - 2 where email = 'agus@arusta.demo';
+update employees set last_work_day = wib_today() + 14 where email = 'putri@arusta.demo';
+insert into offboarding (employee_id) select id from employees where email in ('agus@arusta.demo', 'putri@arusta.demo');
+select set_config('arusta.system_change', 'on', true);
+delete from schedule_cells c using employees e where e.id = c.employee_id and c.work_date > e.last_work_day;
+select set_config('arusta.system_change', 'off', true);
+
+-- Warning letters.
+insert into warnings (employee_id, level, issue_date, reason, created_by)
+select e.id, v.l, wib_today() + v.d, v.r, (select user_id from user_profiles where email = 'rudi.am@arusta.demo')
+from (values ('yoga@arusta.demo', 'SP1', -40, 'Late four times in one month'),
+             ('nadia@arusta.demo', 'VERBAL', -10, 'Uniform not complete on shift'),
+             ('putri@arusta.demo', 'SP1', -220, 'No-show without notice')) v(email, l, d, r)
+join employees e on e.email = v.email;
+
+-- Assets.
+insert into assets (tag, name, category, serial, status, holder_id)
+select v.tag, v.name, v.cat, v.serial, v.st, (select id from employees where email = v.holder)
+from (values ('LAP-001', 'Laptop Lenovo ThinkPad', 'Laptop', 'LNV-88231', 'assigned', 'maya@arusta.demo'),
+             ('LAP-002', 'Laptop Lenovo ThinkPad', 'Laptop', 'LNV-88232', 'available', null),
+             ('PH-001', 'Store phone Samsung A15', 'Phone', 'SMA15-0091', 'assigned', 'rina@arusta.demo'),
+             ('PH-002', 'Store phone Samsung A15', 'Phone', 'SMA15-0092', 'available', null),
+             ('TAB-001', 'Tablet for the clock screen', 'Tablet', 'TB-5521', 'in_repair', null),
+             ('KEY-SDR-1', 'Sudirman store key', 'Key', null, 'assigned', 'budi@arusta.demo'),
+             ('UNI-014', 'Uniform set (2 shirts, apron)', 'Uniform', null, 'assigned', 'agus@arusta.demo'),
+             ('UNI-015', 'Uniform set (2 shirts, apron)', 'Uniform', null, 'available', null)) v(tag, name, cat, serial, st, holder);
+insert into asset_events (asset_id, at, action, employee_id, note)
+select a.id, now() - interval '30 days', case when a.holder_id is null then 'added' else 'assigned' end, a.holder_id, null from assets a;
+
+-- Certificates.
+insert into certificates (employee_id, name, issuer, issued_on, expires_on)
+select e.id, v.n, v.i, wib_today() + v.a, wib_today() + v.b
+from (values ('rina@arusta.demo', 'Food handling', 'Dinas Kesehatan (demo)', -345, 20),
+             ('hendra@arusta.demo', 'Food handling', 'Dinas Kesehatan (demo)', -370, -5),
+             ('fajar@arusta.demo', 'Barista level 2', 'Arusta Academy (demo)', -200, 165),
+             ('maya@arusta.demo', 'First aid', 'PMI (demo)', -100, 265)) v(email, n, i, a, b)
+join employees e on e.email = v.email;
+
+do $$
+begin
+  -- Rudi proposes Dimas JB → FT from next Monday (waiting for P&T).
+  perform pg_temp.as_user('rudi.am@arusta.demo');
+  perform request_promotion((select id from employees where email = 'dimas@arusta.demo'), 'FT', null, week_of(wib_today()) + 7, 'Covers opening shifts on his own');
+  -- Budi and Sari update their own data (waiting for P&T).
+  perform pg_temp.as_user('budi@arusta.demo');
+  perform request_data_change('{"phone": "0812-2000-0002", "address": "Jl. Contoh No. 2, Jakarta"}');
+  perform pg_temp.as_user('sari@arusta.demo');
+  perform request_data_change('{"bank_name": "BCA", "bank_account": "1234500003"}');
+  -- Sari asks for the spare store phone.
+  perform request_asset((select id from assets where tag = 'PH-002'), 'take', 'My own phone broke; need one for the store group chat');
   perform set_config('request.jwt.claims', '', true);
 end $$;
 

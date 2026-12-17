@@ -32,7 +32,8 @@ Indonesia-hosted plan.
 | 1 · Attendance core: shift templates, opening hours, break rule, Work Schedule + lock, store counter clock with personal codes, phone clock-in (code + GPS + selfie), head-office clock, statuses & paid hours, Attendance Review, Corrections, Attendance Report, Home “Today on the floor” | ✅ (face match / liveness / anti-spoof are recorded as *pending*; the checks themselves come next) |
 | 2 · Leave & claims: leave types & balances, PH days (earned by working a holiday, 30-day use-by), holidays (+ national sync), departments & direct boss, two-step approval (AM, or boss → People team), corrections of approved leave, claims with numbered multi-receipt forms, photos, per-receipt partial approval, send back, auto-approve; leave shows in attendance and blocks clock-in | ✅ |
 | 3 · Scheduling extras: Change Shift (swap / cover, AM then colleague, H-1), Manpower Movement (temporary / permanent), Store & Barista Coverage, Store Captains, Meeting QR (rotating code, 200 m), sales by hour + Recommended Roster with live wage %, Recommended vs Scheduled Hours, HO team attendance for bosses | ✅ |
-| 4 · Employee lifecycle | later |
+| 4a · Employee lifecycle (in-app): statutory numbers & documents (+ bulk import), Promotions (ladder or HO role, dated, approved, position history), Contracts & Probation (due list, extend / permanent / end, superseded kept), Disciplinary (Verbal, SP1→SP3, 6 months, automatic numbering), Assets (+ phone take/return requests), Offboarding clearance, My Data self-service updates, Profile Photo approvals, Service Record, Training & Certificates, Birthdays, Barista Emails, Headcount & Turnover, Data Completeness, HO Roles, Home “Needs attention” | ✅ |
+| 4b · Public forms: recruitment apply wizard, onboarding form, HO probation assessment links, contract e-sign (need email + document generation) | next |
 | 5 · Reports & extras | later |
 
 ### Rule decisions assumed (change them if the business says otherwise)
@@ -52,6 +53,13 @@ Indonesia-hosted plan.
 - Recommended Roster: sales = average of the last 4 same weekdays with data. Labour cap = hour's sales × wage limit % ÷ average of FT and PT hourly wage (defaults: limit 25%, PT Rp 22,000/h, FT Rp 26,000/h; all editable on Sales Data). Breaks avoid the first two and last hour of a shift when they can. Demo sales are made up.
 - Coverage: a store-day is checked hour by hour over the planned window; a sensible barista week has a day off and at most 48 paid hours.
 - Claims: a claim whose receipt types need no approval is approved on sending. Approved = owed; payment happens in payroll.
+- Promotions: Area Managers propose for their people, the People team decides. Baristas only move up (Intern → PT → JB → FT → Captain, skipping allowed) or into an HO role; HO staff move between HO roles. One waiting promotion per person. A future start date applies by itself at 00:01 WIB. Moving into HO clears store shifts from that date.
+- Contracts: only the People team acts. Extend starts the new contract the day after the old end; Make permanent defaults to the day after the current end. “Due” = fixed-term end or open probation within 30 days, or past with no decision. Ending sets the last working day.
+- Disciplinary: Area Managers and the People team can issue; the issue date can be up to 30 days back. While SP3 is in force no further letter is allowed (next step: end the contract). A verbal warning counts 6 months but does not change the SP count. Revoking a letter given in error puts the letter it replaced back in force if still within its 6 months.
+- Assets: the People team adds items; Area Managers can hand out, take back and decide requests for their own people. Return records a condition and puts the item back as Available, In repair or Lost.
+- Offboarding: assets and login are checked automatically (a person with no login counts as switched off).
+- My Data: phone, address, birth date, NIK, emergency contact, bank, NPWP and both BPJS are self-service (with approval). Position, store and dates stay with the People team. Replaced documents are kept as history.
+- Data Completeness counts 13 items (14 for HO: + department). Birthday posts to a group chat are not included (no Lark).
 
 ## Run locally
 

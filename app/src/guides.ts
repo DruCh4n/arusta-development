@@ -37,6 +37,103 @@ const PAY_RULES = [
 ];
 
 export const GUIDES: Record<string, Guide> = {
+  promotions: {
+    title: 'Promotions',
+    purpose: 'Move a barista up the ladder, or into a head-office role, with approval and a start date.',
+    how: ['Propose a promotion: pick the person, the new position (HO role if moving to head office), the start date and a reason.', 'The People team opens Waiting and approves or rejects (a reason is needed to reject).', 'Open any row to see its history.'],
+    rules: ['Barista ladder: Intern → PT → JB → FT → Captain. Skipping rungs is fine; moving down is not a promotion.', 'Area Managers can propose for their own people; only the People team decides.', 'One waiting promotion per person.', 'Approval changes the position from the start date. A future date applies by itself at 00:01 WIB on that day.', 'The old position is kept in the position history. Moving into head office clears future store shifts.'],
+    flow: { main: ['Waiting', 'approved'], side: ['rejected', 'cancelled'], notes: ['Approved with a future date: shows “Applies on …” until that day.'] },
+  },
+  contracts: {
+    title: 'Contracts & Probation',
+    purpose: 'Every person’s current contract and probation, with what is due.',
+    how: ['Due lists contracts and probations ending in the next 30 days, or already past with no decision.', 'Manage opens the person: Extend, Make permanent or End the contract; Passed, Extend or End the probation.', 'No contract lists people without one: add their first contract there.'],
+    rules: ['Extending or making permanent creates a new contract; the old one is kept as Superseded.', 'End (contract or probation) sets the last working day, which starts offboarding. The login switches off the day after.', 'Only the People team changes contracts; Area Managers can view their people.'],
+    flow: { main: ['Active', 'Superseded'], side: ['Ended'], notes: ['Probation: open → Passed, Extended (new end date) or Ended.'] },
+  },
+  disciplinary: {
+    title: 'Disciplinary',
+    purpose: 'Verbal warnings and warning letters (SP1 → SP2 → SP3).',
+    how: ['Give a warning: pick the person and Letter or Verbal. The form shows which SP it will be before you save.', 'In force lists letters still counting; All letters shows the full record.'],
+    rules: ['Each letter counts for 6 months from its issue date.', 'The SP number is automatic: none in force → SP1; SP1 → SP2; SP2 → SP3. While SP3 is in force no further letter can be given: the next step is ending the contract.', 'A new letter replaces the one in force, which becomes “Revoked – replaced by SPn”.', 'After a letter expires the count restarts at SP1.', 'A verbal warning counts for 6 months but does not change the SP count.', 'Only the People team revokes by hand, and only for a letter given in error. The letter it had replaced comes back into force if still within its 6 months.'],
+    flow: { main: ['Active', 'Expired'], side: ['Revoked'] },
+  },
+  assets: {
+    title: 'Assets',
+    purpose: 'Company equipment and who holds it.',
+    how: ['Assets: add items, open one to assign it, take it back (with its condition) or change its status.', 'Requests: approve or reject what staff asked for on their phone. Approving a return asks for the condition.'],
+    rules: ['Statuses: Available, Assigned, In repair, Lost, Retired.', 'Only an available item can be assigned or requested.', 'Approving a request moves the item.', 'Anything a leaver still holds keeps their offboarding clearance open.'],
+    flow: { main: ['pending', 'approved'], side: ['rejected', 'cancelled'] },
+  },
+  offboarding: {
+    title: 'Offboarding',
+    purpose: 'Clear everyone who is leaving.',
+    how: ['A last working day (set on Employees, or by ending a contract) puts the person here.', 'After that day the checklist opens: tick Leave settled and Final attendance checked.', 'Sign off clearance once every item is done.'],
+    rules: ['Assets returned and Login switched off are checked automatically. The login switches off by itself the day after the last day.', 'Unticking an item reopens a cleared person.'],
+    flow: { main: ['Pre-offboarding', 'Offboarding', 'Cleared'] },
+  },
+  'data-updates': {
+    title: 'Data Updates',
+    purpose: 'Changes staff made to their own data in My Data, waiting for the People team.',
+    how: ['Each row shows old vs new. Approve writes it onto the record; Reject needs a reason the person sees.'],
+    rules: ['Each field is decided on its own.', 'A document type uploaded for the first time goes in straight away; only replacements come here.', 'A newer change to the same field replaces the waiting one.'],
+    flow: { main: ['pending', 'approved'], side: ['rejected', 'cancelled'] },
+  },
+  'photo-requests': {
+    title: 'Profile Photo Requests',
+    purpose: 'Approve a new profile photo, the reference for every clock-in selfie.',
+    how: ['Compare the current and the new photo.', 'Approve to make the new one the reference, or reject with a reason.'],
+    rules: ['The first profile photo is set directly; changes need approval.'],
+    flow: { main: ['pending', 'approved'], side: ['rejected', 'cancelled'] },
+  },
+  'service-record': {
+    title: 'Service Record',
+    purpose: 'Length of service and time in the current position.',
+    how: ['Filter or search, then export to Excel.', 'Bulk upload dates: a CSV with email plus hire_date and/or first_work_day.'],
+    rules: ['Service counts from the hire date and never resets.', 'Time in position restarts at every promotion or permanent move to another store.'],
+  },
+  certificates: {
+    title: 'Training & Certificates',
+    purpose: 'Certificates and their expiry dates.',
+    how: ['Add a certificate with its dates and, optionally, the file.', 'Expiring / expired shows what needs renewing.'],
+    rules: ['Expiring means within the next 30 days. These also show on Today under Needs attention.'],
+  },
+  birthdays: { title: 'Birthdays', purpose: 'Head-office birthdays, this week first.', how: ['Birth dates come from the employee record or My Data.'] },
+  'barista-emails': {
+    title: 'Barista Emails',
+    purpose: 'Every active barista’s email and whether a working login uses it.',
+    how: ['Export to Excel to check or share the list.'],
+    rules: ['A person is linked to their login by email: the two must match exactly.'],
+  },
+  headcount: {
+    title: 'Headcount & Turnover',
+    purpose: 'How many people work here over the last 12 months, who joined and who left.',
+    how: ['Hover a bar for the month’s details. Export the monthly table to Excel.'],
+    rules: ['Uses hire dates and last working days; test people are excluded.', 'Turnover = leavers ÷ average headcount.'],
+  },
+  completeness: {
+    title: 'Data Completeness',
+    purpose: 'How much of each record is filled, per store, per Area Manager and per person.',
+    how: ['Start with the lowest store or AM, then open People and click a missing item to fill it.'],
+    rules: ['Counted: phone, birth date, NIK, address, emergency contact, bank account, NPWP, both BPJS, hire date, profile photo, contract, KTP document (and department for head office).'],
+  },
+  'ho-roles': {
+    title: 'HO Roles',
+    purpose: 'The head-office roles that promotions can target.',
+    how: ['Add a role, rename it, or hide it from new promotions.'],
+    rules: ['Renaming updates it everywhere: people, position history and promotions.'],
+  },
+  'm-data': {
+    title: 'My Data',
+    purpose: 'Keep your own details and documents up to date.',
+    how: ['Change a field and tap Send changes. The People team approves each change.', 'Upload documents: one you never uploaded before is saved straight away; replacing one needs approval.'],
+  },
+  'm-assets': {
+    title: 'Assets',
+    purpose: 'Company items you hold, and asking to take or return one.',
+    how: ['Request an available item, or Return one you hold.', 'Your Area Manager or the People team approves; the item moves then.'],
+    flow: { main: ['pending', 'approved'], side: ['rejected', 'cancelled'] },
+  },
   'shift-changes': {
     title: 'Shift Changes',
     purpose: 'Swap and cover requests from baristas, waiting for the area manager.',
@@ -248,9 +345,9 @@ export const GUIDES: Record<string, Guide> = {
   },
   employees: {
     title: 'Employees',
-    purpose: 'The people directory: position, home store and dates.',
-    how: ['Search or filter, click a person to edit, or add a new one.', 'The email must equal their login email; that is how a login is linked to a person.'],
-    rules: ['Changing a position keeps the old one in the position history.', 'A leaver’s login is switched off automatically the day after their last working day.'],
+    purpose: 'The people directory: position, home store, dates, statutory numbers and documents.',
+    how: ['Search or filter, click a person to edit, or add a new one.', 'The email must equal their login email; that is how a login is linked to a person.', 'Bulk import numbers: a CSV with email plus any of npwp, bpjs_kes, bpjs_tk, nik, bank_name, bank_account, birth_date, hire_date, first_work_day.', 'Upload documents (KTP, KK, NPWP card…) inside a person.'],
+    rules: ['Changing a position keeps the old one in the position history. For a promotion with approval and a start date, use Promotions.', 'Setting a last working day starts offboarding.', 'A leaver’s login is switched off automatically the day after their last working day.'],
   },
   users: {
     title: 'Users & Logins',
@@ -331,6 +428,6 @@ export const GUIDES: Record<string, Guide> = {
   'm-profile': {
     title: 'Profile',
     purpose: 'Your details, profile photo and password.',
-    how: ['Your first profile photo is saved straight away. Changing it later needs approval.'],
+    how: ['Your first profile photo is saved straight away.', 'Change photo sends a new one to the People team; it becomes your reference once approved.'],
   },
 };

@@ -55,6 +55,7 @@ function route() {
   if (!ctx) return;
   if (typeof cleanup === 'function') cleanup();
   cleanup = undefined;
+  document.querySelectorAll('.modal-wrap').forEach((m) => m.remove());
   const { path, params } = parseHash();
   const me = ctx.me;
 
@@ -109,7 +110,7 @@ async function refreshBadges() {
   try {
     const { data } = await sb.rpc('my_badges');
     const b = (data as Row[])?.[0] ?? {};
-    for (const [k, v] of Object.entries({ review: b.review, corrections: b.corrections, leave: b.leave, claims: b.claims, 'shift-changes': b.shifts })) {
+    for (const [k, v] of Object.entries({ review: b.review, corrections: b.corrections, leave: b.leave, claims: b.claims, 'shift-changes': b.shifts, promotions: b.promotions, 'data-updates': b.data_changes, 'photo-requests': b.photos, assets: b.asset_requests })) {
       document.querySelectorAll<HTMLElement>(`[data-badge="${k}"]`).forEach((el) => {
         el.hidden = !v;
         el.textContent = String(v ?? '');

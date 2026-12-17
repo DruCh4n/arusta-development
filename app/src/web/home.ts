@@ -13,17 +13,20 @@ export const homePage: Page = {
       <div class="grid2">
         <div class="card"><h2>Today on the floor</h2><div data-floor></div></div>
         <div class="card"><h2>Waiting for you</h2><div data-wait></div>
-          <h2 class="mt">Needs attention</h2><div class="muted small">Contracts, probations, certificates and leavers arrive with the Employees phase.</div></div>
+          <h2 class="mt">Needs attention</h2><div data-att></div></div>
       </div>`;
     const sel = el.querySelector<HTMLSelectElement>('select')!;
     sel.addEventListener('change', () => { store = sel.value; load(); });
 
+    const row = (key: string, label: string, n: number | undefined, qs = '') => ctx.me.pages.includes(key)
+      ? `<a class="wait-row" href="#/${key}${qs}"><span>${esc(label)}</span><b class="${n ? 'warn' : ''}">${n ?? 0}</b></a>` : '';
     async function load() {
       try {
         const today = wibDate();
-        const [rows, badges] = await Promise.all([
+        const [rows, badges, att] = await Promise.all([
           rpc<Row[]>('attendance_days', { p_from: today, p_to: today, p_store: store || null }),
           rpc<Row[]>('my_badges'),
+          rpc<Row[]>('needs_attention').catch(() => [] as Row[]),
         ]);
         const scoped = rows.filter((r) => ctx.scopeStores.some((s) => s.id === r.store_id) || !r.store_id);
         const count = (s: string) => scoped.filter((r) => r.status === s).length;
@@ -61,7 +64,12 @@ export const homePage: Page = {
           ${ctx.me.pages.includes('shift-changes') ? `<a class="wait-row" href="#/shift-changes"><span>Shift changes</span><b class="${b.shifts ? 'warn' : ''}">${b.shifts ?? 0}</b></a>` : ''}
           ${ctx.me.pages.includes('leave') ? `<a class="wait-row" href="#/leave"><span>Leave requests</span><b class="${b.leave ? 'warn' : ''}">${b.leave}</b></a>` : ''}
           ${ctx.me.pages.includes('claims') ? `<a class="wait-row" href="#/claims"><span>Claims</span><b class="${b.claims ? 'warn' : ''}">${b.claims}</b></a>` : ''}
-          <div class="muted small mt">Leave, claims and shift changes join this list in the next phase.</div>`;
+          ${row('promotions', 'Promotions', b.promotions)}${row('data-updates', 'Data updates', b.data_changes)}
+          ${row('photo-requests', 'Profile photos', b.photos)}${row('assets', 'Asset requests', b.asset_requests, '?tab=requests')}`;
+        const a = att[0] ?? {};
+        const attRows = [row('contracts', 'Contracts ending (30 days)', a.contracts_due, '?tab=due'), row('contracts', 'Probations ending (30 days)', a.probations_due, '?tab=due'),
+          row('certificates', 'Certificates expiring', a.certificates_expiring), row('offboarding', 'Leavers not cleared', a.leavers_open)].filter(Boolean);
+        el.querySelector('[data-att]')!.innerHTML = attRows.length ? attRows.join('') : '<div class="muted small">Nothing for your role here.</div>';
         el.querySelector('[data-upd]')!.textContent = `Updated ${wibTime(new Date().toISOString())} WIB`;
       } catch (e) {
         fail(el.querySelector('[data-floor]')!, e);

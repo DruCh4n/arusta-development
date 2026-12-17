@@ -1,4 +1,5 @@
-import { sb, q, rpc, uploadImage, signedUrls, wibDate, wibTime, addDays, weekStart, dayLabel, hours, type Row } from '../supa';
+import { PEOPLE_PHONE_PAGES } from './people';
+import { sb, q, rpc, uploadImage, signedUrls, wibDate, wibTime, addDays, weekStart, dayLabel, hours, wibDateTime, type Row } from '../supa';
 import { esc, icon, pill, toast, fail, empty, modal, busy } from '../ui';
 import type { Ctx, Page } from '../web/pages';
 import { selfie, locate, shrink, type Fix } from './camera';
@@ -35,6 +36,8 @@ const home: Page = {
         <div class="plist">
           ${approver ? `<a class="prow click" href="#/m/approvals"><div><b>${icon('inbox')} Approvals</b><small>Leave and claims waiting for you</small></div><div class="r"><b class="${nWait ? 'warn-t' : ''}">${nWait || ''}</b></div></a>` : ''}
           <a class="prow click" href="#/m/attendance"><div><b>${icon('list')} My attendance</b><small>Last 30 days and corrections</small></div><div class="r">${icon('right')}</div></a>
+          <a class="prow click" href="#/m/data"><div><b>${icon('idcard')} My data</b><small>Details and documents</small></div><div class="r">${icon('right')}</div></a>
+          <a class="prow click" href="#/m/assets"><div><b>${icon('box')} Assets</b><small>Company items: take or return</small></div><div class="r">${icon('right')}</div></a>
           <a class="prow click" href="#/m/profile"><div><b>${icon('user')} Profile</b><small>Photo and password</small></div><div class="r">${icon('right')}</div></a>
         </div>
         ${ctx.me.people_role !== 'staff' ? `<a class="pcard" href="#/home">${icon('monitor')}<div><b>Open the web version</b><small>Schedule, review and reports</small></div></a>` : ''}`;
@@ -319,12 +322,18 @@ const profile: Page = {
   async render(el, ctx) {
     el.innerHTML = empty('Loading…');
     try {
-      const [e] = await q<Row[]>(sb.from('employees').select('*').eq('id', ctx.me.employee_id!));
+      const [[e], reqs] = await Promise.all([
+        q<Row[]>(sb.from('employees').select('*').eq('id', ctx.me.employee_id!)),
+        q<Row[]>(sb.from('photo_requests').select('status, created_at, decision_note').eq('employee_id', ctx.me.employee_id!).neq('status', 'cancelled').order('created_at', { ascending: false }).limit(1)),
+      ]);
+      const req = reqs[0];
       const url = e.profile_photo_path ? (await signedUrls('profiles', [e.profile_photo_path]))[e.profile_photo_path] : '';
       const store = ctx.stores.find((s) => s.id === e.home_store_id)?.name;
       el.innerHTML = `<div class="pcard profile"><div class="avatar">${url ? `<img src="${url}" alt="Your profile photo">` : icon('user')}</div>
         <h2>${esc(e.full_name)}</h2><p class="muted">${esc(e.position)}${e.ho_role ? ` · ${esc(e.ho_role)}` : ''}${store ? ` · ${esc(store)}` : ''}</p><p class="small">${esc(e.email)}</p>
-        ${url ? `<p class="muted small">Changing your profile photo needs approval from the People team (coming soon).</p>` : `<button class="btn primary block" data-photo>${icon('camera')}Take profile photo</button>`}</div>
+        ${url ? (req?.status === 'pending' ? `<div class="note">New photo sent ${esc(wibDateTime(req.created_at))}. Waiting for the People team.</div>`
+          : `${req?.status === 'rejected' ? `<div class="note bad">Your last new photo was rejected: ${esc(req.decision_note ?? '')}</div>` : ''}<button class="btn block" data-change>${icon('camera')}Change photo</button><p class="muted small">Every clock-in selfie is checked against this photo, so a new one needs approval from the People team.</p>`)
+          : `<button class="btn primary block" data-photo>${icon('camera')}Take profile photo</button>`}</div>
         <div data-cam></div>
         <form class="pcard form" data-pw><h3>Change password</h3><label>New password<input type="password" name="pw" minlength="8" required autocomplete="new-password"></label><button class="btn block">Update password</button></form>
         <button class="btn block" data-out>${icon('logout')}Sign out</button>`;
@@ -339,6 +348,16 @@ const profile: Page = {
           profile.render(el, ctx, new URLSearchParams());
         } catch (err) { toast((err as Error).message, 'bad'); }
       });
+      el.querySelector('[data-change]')?.addEventListener('click', async () => {
+        const blob = await selfie(el.querySelector<HTMLElement>('[data-cam]')!, 'Good light, face the camera, no hat or mask.');
+        if (!blob) return;
+        try {
+          const path = await uploadImage('profiles', ctx.me.user_id, blob);
+          await rpc('request_profile_photo', { p_path: path });
+          toast('Sent to the People team for approval.');
+          profile.render(el, ctx, new URLSearchParams());
+        } catch (err) { toast((err as Error).message, 'bad'); }
+      });
       el.querySelector('[data-pw]')!.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const pw = String(new FormData(ev.target as HTMLFormElement).get('pw'));
@@ -350,4 +369,4 @@ const profile: Page = {
   },
 };
 
-export const PHONE_PAGES: Page[] = [home, clock, shift, ...REQUEST_PAGES, attendance, profile];
+export const PHONE_PAGES: Page[] = [home, clock, shift, ...REQUEST_PAGES, attendance, ...PEOPLE_PHONE_PAGES, profile];

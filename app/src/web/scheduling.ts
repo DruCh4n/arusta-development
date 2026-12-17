@@ -43,7 +43,7 @@ export async function openShiftChange(r: Row, onDone: () => void) {
   });
 }
 
-function tabs(el: HTMLElement, list: [string, string][], active: string, onPick: (k: string) => void) {
+export function tabs(el: HTMLElement, list: [string, string][], active: string, onPick: (k: string) => void) {
   el.innerHTML = list.map(([k, label]) => `<button class="tab ${k === active ? 'on' : ''}" data-tab="${k}">${esc(label)}</button>`).join('');
   el.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     el.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b));

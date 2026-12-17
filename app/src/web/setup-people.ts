@@ -1,5 +1,9 @@
-import { sb, q, rpc, wibDateTime, dayLabel, type Row } from '../supa';
+import { sb, q, rpc, wibDateTime, dayLabel, signedUrls, type Row } from '../supa';
 import { esc, icon, modal, toast, fail, empty, exportExcel, busy } from '../ui';
+import { bulkImport } from './people-reports';
+import { FIELD_LABEL } from './people';
+
+const DOC_KINDS = ['KTP', 'KK', 'NPWP card', 'BPJS card', 'Bank book', 'Diploma', 'Health certificate', 'Other'];
 import { roleNameOf } from './roles';
 import { WEB_PAGES, type Page } from './pages';
 
@@ -9,12 +13,12 @@ const ROLES = ['admin', 'pt', 'ops_head', 'am', 'store_device', 'staff'];
 // ── Employees ───────────────────────────────────────────────────────────
 export const employeesPage: Page = {
   key: 'employees', title: 'Employees', icon: 'users', section: 'Setup',
-  render(el, ctx) {
+  render(el, ctx, params) {
     const f = { search: '', store: '', kind: '' };
     el.innerHTML = `<form class="toolbar wrap" data-f><input type="search" name="search" class="sel" placeholder="Search name or email">
       <select name="kind" class="sel"><option value="">Baristas & HO</option><option value="barista">Baristas</option><option value="ho">Head office</option></select>
       <select name="store" class="sel"><option value="">All stores</option>${ctx.stores.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
-      <span class="grow"></span><button type="button" class="btn sm" data-xls>${icon('download')}Excel</button><button type="button" class="btn sm primary" data-new>${icon('plus')}Add employee</button></form>
+      <span class="grow"></span><button type="button" class="btn sm" data-xls>${icon('download')}Excel</button><button type="button" class="btn sm" data-bulk>${icon('file')}Bulk import numbers</button><button type="button" class="btn sm primary" data-new>${icon('plus')}Add employee</button></form>
       <div class="card flush"><div class="tbl-wrap" data-list></div></div>`;
     const list = el.querySelector<HTMLElement>('[data-list]')!;
     let emps: Row[] = [];
@@ -30,6 +34,8 @@ export const employeesPage: Page = {
           q<Row[]>(sb.from('user_profiles').select('email, active, people_role')),
         ]);
         draw();
+        const want = params.get('edit');
+        if (want && emps.some((x) => x.id === want)) { params.delete('edit'); edit(want); }
       } catch (e) { fail(list, e); }
     }
     function draw() {
@@ -49,10 +55,14 @@ export const employeesPage: Page = {
 
     async function edit(id?: string) {
       const e = emps.find((x) => x.id === id);
-      const [hist, deps] = await Promise.all([
+      const [hist, deps, docs] = await Promise.all([
         e ? q<Row[]>(sb.from('position_history').select('*').eq('employee_id', e.id).order('from_date', { ascending: false })) : Promise.resolve([] as Row[]),
         q<Row[]>(sb.from('departments').select('id, name').order('name')),
+        e ? q<Row[]>(sb.from('employee_documents').select('*').eq('employee_id', e.id).order('uploaded_at', { ascending: false })) : Promise.resolve([] as Row[]),
       ]);
+      const docUrls = await signedUrls('documents', docs.map((d) => d.path));
+      const latest = DOC_KINDS.map((k) => docs.find((d) => d.kind === k)).filter(Boolean) as Row[];
+      const fld = (k: string, type = 'text') => `<label>${esc(FIELD_LABEL[k])}<input ${type === 'date' ? 'type="date"' : ''} name="${k}" value="${esc(e?.[k] ?? '')}"></label>`;
       const m = modal(e ? e.full_name : 'Add employee', `<form class="form">
         <div class="row2"><label>Full name<input name="full_name" value="${esc(e?.full_name ?? '')}" required></label>
           <label>Email (= login email)<input type="email" name="email" value="${esc(e?.email ?? '')}" required></label></div>
@@ -66,15 +76,40 @@ export const employeesPage: Page = {
         <div class="row3"><label>Hire date<input type="date" name="hire_date" value="${e?.hire_date ?? ''}"></label>
           <label>First working day<input type="date" name="first_work_day" value="${e?.first_work_day ?? ''}"></label>
           <label>Last working day<input type="date" name="last_work_day" value="${e?.last_work_day ?? ''}"></label></div>
-        ${hist.length ? `<h4>Position history</h4><ul class="small">${hist.map((h) => `<li>${esc(h.position)}: ${esc(h.from_date)} → ${esc(h.to_date ?? 'now')}</li>`).join('')}</ul>` : ''}
+        <p class="muted small">Setting a last working day starts offboarding. To change a position with approval and a start date, use Promotions.</p>
+        <h4>Personal & statutory</h4>
+        <div class="row3">${fld('birth_date', 'date')}${fld('nik')}${fld('npwp')}</div>
+        <div class="row3">${fld('bpjs_kes')}${fld('bpjs_tk')}${fld('bank_name')}</div>
+        <div class="row3">${fld('bank_account')}${fld('emergency_name')}${fld('emergency_phone')}</div>
+        <label>Address<textarea name="address" rows="2">${esc(e?.address ?? '')}</textarea></label>
+        ${e ? `<h4>Documents</h4>${latest.length ? `<ul class="small doc-list">${latest.map((d) => `<li><b>${esc(d.kind)}</b> · ${docUrls[d.path] ? `<a href="${docUrls[d.path]}" target="_blank" rel="noopener">View</a>` : 'file'} <span class="muted">${esc(wibDateTime(d.uploaded_at))}</span></li>`).join('')}</ul>` : '<p class="muted small">No documents yet.</p>'}
+          <div class="row3 doc-up"><label>Type<select data-dk>${DOC_KINDS.map((k) => `<option>${k}</option>`).join('')}</select></label><label>File<input type="file" data-df accept="image/*,application/pdf"></label><button type="button" class="btn" data-du>${icon('plus')}Upload</button></div>` : ''}
+        ${hist.length ? `<h4>Position history</h4><ul class="small">${hist.map((h) => `<li>${esc(h.position)}${h.ho_role ? ' · ' + esc(h.ho_role) : ''}: ${esc(h.from_date)} → ${esc(h.to_date ?? 'now')}</li>`).join('')}</ul>` : ''}
         <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`, { wide: true });
       const form = m.el.querySelector('form')!;
+      m.el.querySelector<HTMLButtonElement>('[data-du]')?.addEventListener('click', async (ev) => {
+        const file = m.el.querySelector<HTMLInputElement>('[data-df]')!.files?.[0];
+        if (!file) return toast('Choose a file first.', 'bad');
+        const btn = ev.currentTarget as HTMLButtonElement;
+        busy(btn, true);
+        try {
+          const path = `${ctx.me.user_id}/employees/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
+          const up = await sb.storage.from('documents').upload(path, file, { contentType: file.type });
+          if (up.error) throw new Error(up.error.message);
+          await q(sb.from('employee_documents').insert({ employee_id: e!.id, kind: m.el.querySelector<HTMLSelectElement>('[data-dk]')!.value, path }));
+          toast('Document saved.');
+          m.close();
+          edit(e!.id);
+        } catch (err) { toast((err as Error).message, 'bad'); busy(btn, false); }
+      });
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const fd = new FormData(form);
         const s = (k: string) => (String(fd.get(k) ?? '').trim() || null);
         const row = { full_name: s('full_name'), email: s('email')!.toLowerCase(), kind: s('kind'), position: s('position'), ho_role: s('ho_role'),
-          home_store_id: s('home_store_id'), department_id: s('department_id'), phone: s('phone'), hire_date: s('hire_date'), first_work_day: s('first_work_day'), last_work_day: s('last_work_day'), is_test: fd.has('is_test') };
+          home_store_id: s('home_store_id'), department_id: s('department_id'), phone: s('phone'), hire_date: s('hire_date'), first_work_day: s('first_work_day'), last_work_day: s('last_work_day'), is_test: fd.has('is_test'),
+          birth_date: s('birth_date'), nik: s('nik'), npwp: s('npwp'), bpjs_kes: s('bpjs_kes'), bpjs_tk: s('bpjs_tk'), bank_name: s('bank_name'),
+          bank_account: s('bank_account'), emergency_name: s('emergency_name'), emergency_phone: s('emergency_phone'), address: s('address') };
         try {
           if (e) await q(sb.from('employees').update(row).eq('id', e.id));
           else await q(sb.from('employees').insert(row));
@@ -89,6 +124,7 @@ export const employeesPage: Page = {
     form.addEventListener('input', () => { f.search = form.search.value; f.kind = (form.elements.namedItem('kind') as HTMLSelectElement).value; f.store = (form.elements.namedItem('store') as HTMLSelectElement).value; draw(); });
     form.addEventListener('submit', (e) => e.preventDefault());
     el.querySelector('[data-new]')!.addEventListener('click', () => edit());
+    el.querySelector('[data-bulk]')!.addEventListener('click', () => bulkImport('Bulk import statutory numbers', 'npwp, bpjs_kes, bpjs_tk, nik, bank_name, bank_account, birth_date, hire_date, first_work_day', load));
     el.querySelector('[data-xls]')!.addEventListener('click', () => exportExcel('employees', 'Employees', shown().map((e) => ({
       Name: e.full_name, Email: e.email, Type: e.kind, Position: e.position, 'HO role': e.ho_role ?? '', 'Home store': storeName(e.home_store_id),
       'Hire date': e.hire_date ?? '', 'First working day': e.first_work_day ?? '', 'Last working day': e.last_work_day ?? '',

@@ -47,6 +47,16 @@ const P: Record<string, string> = {
   qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v7h-7M17 21v-4"/>',
   wand: '<path d="M15 4V2M15 10V8M11 6h2M17 6h2M5 21L16 10M13 7l4 4"/>',
   bars: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+  box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
+  door: '<path d="M4 21h16M6 21V3h9v18"/><path d="M15 5l4 1v15M12 12h.01"/>',
+  idcard: '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c.5-1.5 1.7-2 3-2s2.5.5 3 2M14 10h5M14 14h4"/>',
+  cake: '<path d="M4 21h16v-8H4z"/><path d="M4 16c2 1 4 1 4-1 0 2 4 2 4 0 0 2 4 2 4 0 0 2 2 2 4 1M12 13V9M12 6a1.5 1.5 0 01-1-2.5L12 2l1 1.5A1.5 1.5 0 0112 6z"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  award: '<circle cx="12" cy="9" r="6"/><path d="M8.5 14L7 22l5-3 5 3-1.5-8"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>',
+  gauge: '<path d="M3 15a9 9 0 0118 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15" r="1.5"/>',
   file: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/>',
 };
 export const icon = (name: string, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] ?? ''}</svg>`;
@@ -57,6 +67,8 @@ const TONE: Record<string, string> = {
   'GPS Issue': 'bad', Scheduled: 'muted', 'Day Off': 'muted', 'On Leave': 'info',
   waiting: 'warn', approved: 'ok', rejected: 'bad', withdrawn: 'muted',
   flagged: 'bad', reviewed: 'ok', pending: 'warn', Waiting: 'warn',
+  Active: 'ok', Expired: 'muted', Revoked: 'muted', cancelled: 'muted', Cleared: 'ok', Offboarding: 'warn', 'Pre-offboarding': 'info',
+  available: 'ok', assigned: 'info', in_repair: 'warn', lost: 'bad', retired: 'muted', Due: 'warn', Overdue: 'bad',
 };
 export const pill = (s: string, label = s) => `<span class="pill ${TONE[s] ?? 'muted'}">${esc(label)}</span>`;
 
@@ -165,4 +177,32 @@ export const empty = (msg: string) => `<div class="empty">${esc(msg)}</div>`;
 
 export function fail(el: HTMLElement, err: unknown) {
   el.innerHTML = `<div class="empty bad">${esc(err instanceof Error ? err.message : String(err))}</div>`;
+}
+
+/** Read a simple CSV (comma separated, optional double quotes). Header names are lower-cased. */
+export function parseCsv(text: string): Record<string, string>[] {
+  const rows = text.split(/\r?\n/).filter((l) => l.trim()).map((line) => {
+    const out: string[] = [];
+    let cur = '', quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') { if (quoted && line[i + 1] === '"') { cur += '"'; i++; } else quoted = !quoted; }
+      else if (ch === ',' && !quoted) { out.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  });
+  if (!rows.length) return [];
+  const head = rows[0].map((h) => h.toLowerCase().replace(/\s+/g, '_'));
+  return rows.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
+}
+
+export const ymd = (d: string | null | undefined) => (d ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z')) : '—');
+
+/** "2y 3m" from a number of days. */
+export function span(days: number | null | undefined): string {
+  if (days == null) return '—';
+  const y = Math.floor(days / 365.25), m = Math.floor((days - y * 365.25) / 30.44);
+  return y ? `${y}y ${m}m` : m ? `${m}m` : `${days}d`;
 }
