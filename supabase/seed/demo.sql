@@ -5,7 +5,7 @@ begin;
 
 -- ── wipe ────────────────────────────────────────────────────────────────
 delete from punches; delete from attendance_corrections; delete from clock_codes;
-delete from schedule_cells; delete from schedule_weeks;
+delete from schedule_weeks; delete from schedule_cells;
 delete from auth.users where email like '%@arusta.demo';
 delete from employees where email like '%@arusta.demo';
 delete from attendance_locations; delete from store_hours; delete from stores; delete from shift_templates;
