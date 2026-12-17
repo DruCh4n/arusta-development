@@ -9,9 +9,9 @@ import {
 } from '../roster';
 
 export async function loadRosterSettings(): Promise<Settings> {
-  const rows = await q<Row[]>(sb.from('app_settings').select('key, value').in('key', ['roster_items_per_person', 'roster_labour_cap_pct', 'hourly_wage']));
+  const rows = await q<Row[]>(sb.from('app_settings').select('key, value').in('key', ['roster_items_per_person', 'roster_labour_cap_pct', 'hourly_wage', 'paid_leave_hours']));
   const v = (k: string) => rows.find((r) => r.key === k)?.value;
-  return { itemsPerPerson: Number(v('roster_items_per_person') ?? 8), capPct: Number(v('roster_labour_cap_pct') ?? 25), wage: v('hourly_wage') ?? { PT: 22000, FT: 26000 } };
+  return { itemsPerPerson: Number(v('roster_items_per_person') ?? 8), capPct: Number(v('roster_labour_cap_pct') ?? 25), wage: v('hourly_wage') ?? { PT: 22000, FT: 26000 }, leaveHours: Number(v('paid_leave_hours') ?? 8) };
 }
 
 const RANK: Record<string, number> = { Captain: 0, FT: 1, JB: 2, PT: 3, Intern: 4 };
@@ -227,8 +227,9 @@ export const salesPage: Page = {
         <div class="row2"><label>Items per person per hour<input type="number" name="ipp" min="1" max="100" required></label>
         <label>Wage limit (% of sales)<input type="number" name="cap" min="1" max="100" step="0.5" required></label></div>
         <h4>Hourly wage (Rp)</h4><div class="row3">${['PT', 'JB', 'Intern', 'FT', 'Captain'].map((p) => `<label>${p}<input type="number" name="w_${p}" min="0" step="500" required></label>`).join('')}</div>
+        <label>Hours a paid leave day counts for (earnings)<input type="number" name="leave_h" min="0" max="12" step="0.5" required></label>
         <div class="actions"><button class="btn primary">Save rules</button></div></form>
-        <p class="muted small">Used by the Recommended Roster: one person per this many items in an hour, capped so wages stay within the limit.</p></div></div>`;
+        <p class="muted small">Used by the Recommended Roster: one person per this many items in an hour, capped so wages stay within the limit. Wages and leave hours also give the earnings on Labor Cost and Payroll.</p></div></div>`;
     const list = el.querySelector<HTMLElement>('[data-list]')!;
     async function load() {
       try {
@@ -239,6 +240,7 @@ export const salesPage: Page = {
         (f.elements.namedItem('ipp') as HTMLInputElement).value = String(s.itemsPerPerson);
         (f.elements.namedItem('cap') as HTMLInputElement).value = String(s.capPct);
         for (const p of ['PT', 'JB', 'Intern', 'FT', 'Captain']) (f.elements.namedItem(`w_${p}`) as HTMLInputElement).value = String(s.wage[p] ?? '');
+        (f.elements.namedItem('leave_h') as HTMLInputElement).value = String(s.leaveHours ?? 8);
       } catch (e) { fail(list, e); }
     }
     el.querySelector<HTMLFormElement>('[data-f]')!.addEventListener('submit', async (e) => {
@@ -248,6 +250,7 @@ export const salesPage: Page = {
         await rpc('save_setting', { p_key: 'roster_items_per_person', p_value: Number(fd.get('ipp')) });
         await rpc('save_setting', { p_key: 'roster_labour_cap_pct', p_value: Number(fd.get('cap')) });
         await rpc('save_setting', { p_key: 'hourly_wage', p_value: Object.fromEntries(['PT', 'JB', 'Intern', 'FT', 'Captain'].map((p) => [p, Number(fd.get(`w_${p}`))])) });
+        await rpc('save_setting', { p_key: 'paid_leave_hours', p_value: Number(fd.get('leave_h')) });
         toast('Rules saved.');
       } catch (err) { toast((err as Error).message, 'bad'); }
     });

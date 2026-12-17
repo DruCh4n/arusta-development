@@ -416,4 +416,11 @@ begin
   perform set_config('request.jwt.claims', '', true);
 end $$;
 
+-- ── Phase 5: store incentives for this month and last (made up) ─────────
+insert into store_incentives (store_id, month, amount, note)
+select s.id, date_trunc('month', wib_today())::date - m.back, v.amount, 'Demo incentive'
+from (values ('SDR', 1500000), ('KMG', 1200000), ('BSD', 800000)) v(code, amount)
+join stores s on s.code = v.code
+cross join (values (interval '0 month'), (interval '1 month')) m(back);
+
 commit;

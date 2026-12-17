@@ -7,7 +7,7 @@
 //    8-hour shifts go to full-timers (FT, Captain), shorter ones to PT / JB.
 // 3. Breaks follow the break rule and sit at the quietest hour that does not leave the bar short.
 
-export interface Settings { itemsPerPerson: number; capPct: number; wage: Record<string, number> }
+export interface Settings { itemsPerPerson: number; capPct: number; wage: Record<string, number>; leaveHours?: number }
 export interface HourSales { hour: number; items: number; revenue: number }
 export interface Shift {
   id: number; start: number; end: number;           // whole hours, end exclusive (may pass 24)

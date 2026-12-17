@@ -493,3 +493,15 @@ details summary { cursor: pointer; font-size: 14px; color: var(--accent); }
 .ob-h { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .ob-body { white-space: pre-wrap; font: inherit; font-size: 13.5px; color: var(--ink-2); background: var(--card-2); border-radius: 10px; padding: 10px 12px; margin: 10px 0; overflow-wrap: anywhere; }
 .outbox .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* ── Reports (Phase 5) ───────────────────────────────────────────────── */
+.kpis.five { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 760px) { .kpis.five { grid-template-columns: repeat(2, 1fr); } }
+.kpi b.sm { font-size: 20px; }
+label.inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+label.inline .sel { width: auto; }
+.inc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 10px 0 6px; }
+.inc { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card-2); }
+.inc b { grid-column: 1 / -1; font-size: 14px; }
+.inc .tiny { grid-column: 1 / -1; }
+.reports-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }

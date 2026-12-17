@@ -12,6 +12,7 @@ import { rosterPage, salesPage } from './roster';
 import { employeesPage, usersPage, rolesPage, auditPage } from './setup-people';
 import { promotionsPage, contractsPage, disciplinaryPage, assetsPage, offboardingPage, dataUpdatesPage, photoRequestsPage, hoRolesPage } from './people';
 import { recruitmentPage, onboardingPage, probationReviewsPage, contractDocsPage, outboxPage } from './hiring';
+import { laborPage, payrollPage, baristaReportPage } from './reports';
 import { serviceRecordPage, certificatesPage, birthdaysPage, baristaEmailsPage, headcountPage, completenessPage } from './people-reports';
 
 export interface Ctx {
@@ -34,6 +35,7 @@ export const WEB_PAGES: Page[] = [
   leavePage, claimsPage,
   contractsPage, promotionsPage, disciplinaryPage, assetsPage, offboardingPage, dataUpdatesPage, photoRequestsPage,
   recruitmentPage, onboardingPage, probationReviewsPage, contractDocsPage, outboxPage,
+  laborPage, payrollPage, baristaReportPage,
   serviceRecordPage, certificatesPage, birthdaysPage, baristaEmailsPage, headcountPage, completenessPage,
   storesPage, captainsPage, templatesPage, salesPage, employeesPage, departmentsPage, hoRolesPage, leaveTypesPage, claimTypesPage, holidaysPage, usersPage, rolesPage, auditPage,
 ];
