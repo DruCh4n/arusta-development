@@ -13,7 +13,7 @@ update warnings set replaced_by = null; delete from warnings; update contracts s
 delete from promotions; delete from employee_documents;
 delete from shift_changes; delete from manpower_moves; delete from store_sales_hourly;
 delete from holidays where name like '%(demo)';
-delete from punches; delete from meetings; delete from attendance_corrections; delete from clock_codes;
+delete from face_checks; delete from punches; delete from meetings; delete from attendance_corrections; delete from clock_codes;
 delete from schedule_weeks; delete from schedule_cells;
 delete from auth.users where email like '%@arusta.demo';
 update departments set leader_employee_id = null; delete from departments;

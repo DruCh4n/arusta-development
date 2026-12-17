@@ -209,10 +209,14 @@ input[type="color"] { padding: 2px; width: 44px; }
 .rv { display: grid; grid-template-columns: 120px 1fr; gap: 14px; padding: 14px; }
 .rv-photo { width: 120px; height: 150px; border-radius: 10px; overflow: hidden; background: var(--card-2); display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .rv-photo img { width: 100%; height: 100%; object-fit: cover; }
+.rv-photos { display: flex; gap: 6px; align-items: flex-start; }
+.rv-photo.ref { position: relative; width: 72px; height: 90px; }
+.rv-tag { position: absolute; left: 4px; bottom: 4px; font-size: 10px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, .55); padding: 1px 6px; border-radius: 6px; }
 .rv-body { display: grid; gap: 3px; align-content: start; }
 .why { margin: 4px 0; padding-left: 18px; color: var(--bad); font-size: 13px; font-weight: 600; }
 .thumbs { display: flex; gap: 4px; }
 .thumb { width: 44px; height: 44px; border: 0; padding: 0; border-radius: 8px; overflow: hidden; cursor: zoom-in; background: var(--card-2); }
+a.thumb { display: block; }
 .thumb img, img.full { width: 100%; height: 100%; object-fit: cover; }
 img.full { height: auto; border-radius: 10px; }
 
@@ -302,6 +306,16 @@ a.pcard small { display: block; color: var(--muted); }
 .cam-hint { position: absolute; bottom: 10px; left: 10px; right: 10px; margin: 0; text-align: center; color: #fff; font-weight: 700; font-size: 14px; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
 .cam-hint.static { position: static; padding: 20px; }
 .cam-actions { display: grid; gap: 8px; }
+.cam-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 72px; height: 72px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; animation: cam-nudge .9s ease-in-out infinite; }
+.cam-arrow[hidden] { display: none; }
+.cam-arrow svg { width: 44px; height: 44px; }
+.cam-arrow.left { left: 12px; --nudge: -8px; }
+.cam-arrow.right { right: 12px; --nudge: 8px; }
+@keyframes cam-nudge { 50% { transform: translate(var(--nudge), -50%); } }
+.cam-steps { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.cam-steps span { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--mut-bg); color: var(--muted); }
+.cam-steps span.now { background: var(--accent); color: #fff; }
+.cam-steps span.ok { background: var(--ok-bg); color: var(--ok); }
 .link-btn { border: 0; background: none; color: var(--accent); text-decoration: underline; min-height: 36px; }
 .done-card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 28px 20px; text-align: center; display: grid; gap: 10px; justify-items: center; }
 .done-card p { margin: 0; }

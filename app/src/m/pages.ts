@@ -3,10 +3,29 @@ import { sb, q, rpc, uploadImage, signedUrls, wibDate, wibTime, addDays, weekSta
 import { esc, icon, pill, toast, fail, empty, modal, busy } from '../ui';
 import type { Ctx, Page } from '../web/pages';
 import { selfie, locate, shrink, type Fix } from './camera';
+import { loadFace, loadFaceSettings, faceSelfie, referenceDescriptor, checkProfilePhoto, type FaceResult } from './face';
 import { REQUEST_PAGES } from './requests';
 import { changePill } from '../web/scheduling';
 
 const go = (h: string) => (location.hash = h);
+
+/** Live selfie with the face checks against this person's profile photo. */
+async function checkedSelfie(host: HTMLElement, ctx: Ctx) {
+  const settings = await loadFaceSettings();
+  const reference = (async () => {
+    const [e] = await q<Row[]>(sb.from('employees').select('profile_photo_path').eq('id', ctx.me.employee_id!));
+    return referenceDescriptor(e?.profile_photo_path);
+  })();
+  return faceSelfie(host, settings, reference);
+}
+/** Send the result first: the server says whether this punch may go ahead. */
+async function faceGate(path: string | null, face: FaceResult): Promise<string | null> {
+  if (!path) return null;
+  const [v] = await rpc<Row[]>('submit_face_check', { p_selfie: path, p_result: face });
+  return v?.allowed ? null : (v?.message ?? 'The face check did not pass.');
+}
+const refusedCard = (msg: string, retry: string) => `<div class="done-card bad"><div class="tick">${icon('x')}</div><h2>Not saved</h2><p>${esc(msg)}</p>
+  <p class="muted small">Still not working? Ask for an Attendance Correction.</p><a class="btn block primary" href="${retry}">Try again</a></div>`;
 
 // ── Home ────────────────────────────────────────────────────────────────
 const home: Page = {
@@ -85,6 +104,7 @@ const clock: Page = {
         return;
       }
       fixP = locate(); // start GPS early, in parallel
+      loadFace().catch(() => undefined); // and the face models
       const action = ho ? s.next_action : s.next_action;
       const verb = action === 'out' ? 'Clock out' : 'Clock in';
 
@@ -94,13 +114,15 @@ const clock: Page = {
           const g = el.querySelector('[data-gps]');
           if (g) g.textContent = f.error ? `${f.error} The punch will be reviewed.` : `Location found (±${Math.round(f.accuracy!)} m).`;
         });
-        const blob = await selfie(el.querySelector<HTMLElement>('[data-cam]')!, 'Look straight at the camera, face inside the oval.');
-        if (!blob) return toast('No photo taken.', 'bad');
+        const shot = await checkedSelfie(el.querySelector<HTMLElement>('[data-cam]')!, ctx);
+        if (!shot) return toast('No photo taken.', 'bad');
         el.innerHTML = `<div class="center-msg"><span class="spin big"></span><p>Saving your ${verb.toLowerCase()}…</p></div>`;
         try {
           const fix = await fixP!;
           let path: string | null = null;
-          try { path = await uploadImage('selfies', ctx.me.user_id, blob); } catch { toast('Selfie upload failed; the punch will be reviewed.', 'bad'); }
+          try { path = await uploadImage('selfies', ctx.me.user_id, shot.blob); } catch { toast('Selfie upload failed; the punch will be reviewed.', 'bad'); }
+          const refused = await faceGate(path, shot.face);
+          if (refused) return void (el.innerHTML = refusedCard(refused, ho ? '#/m/clock' : `#/m/clock?c=${code}&r=${Date.now()}`));
           const res = ho
             ? (await rpc<Row[]>('ho_punch', { p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_selfie: path }))[0]
             : (await rpc<Row[]>('clock_punch', { p_code: code, p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_selfie: path }))[0];
@@ -138,13 +160,15 @@ async function meetingFlow(el: HTMLElement, ctx: Ctx, code: string) {
     <div class="pcard"><small class="muted">Meeting · code ${esc(code)}</small><h2>Meeting check-in</h2><p class="muted small">You must be within 200 m of the meeting. Scan again at the end to clock out.</p></div>
     <div data-cam></div><p class="muted small center" data-gps>Getting your location…</p>`;
   fixP.then((f) => { const g = el.querySelector('[data-gps]'); if (g) g.textContent = f.error ? f.error : `Location found (±${Math.round(f.accuracy!)} m).`; });
-  const blob = await selfie(el.querySelector<HTMLElement>('[data-cam]')!, 'Look straight at the camera, face inside the oval.');
-  if (!blob) return toast('No photo taken.', 'bad');
+  const shot = await checkedSelfie(el.querySelector<HTMLElement>('[data-cam]')!, ctx);
+  if (!shot) return toast('No photo taken.', 'bad');
   el.innerHTML = `<div class="center-msg"><span class="spin big"></span><p>Saving…</p></div>`;
   try {
     const fix = await fixP;
     let path: string | null = null;
-    try { path = await uploadImage('selfies', ctx.me.user_id, blob); } catch { toast('Selfie upload failed; the punch will be reviewed.', 'bad'); }
+    try { path = await uploadImage('selfies', ctx.me.user_id, shot.blob); } catch { toast('Selfie upload failed; the punch will be reviewed.', 'bad'); }
+    const refused = await faceGate(path, shot.face);
+    if (refused) return void (el.innerHTML = refusedCard(refused, '#/m/home'));
     const [res] = await rpc<Row[]>('meeting_punch', { p_code: code, p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_selfie: path });
     el.innerHTML = `<div class="done-card"><div class="tick">${icon('check')}</div><h2>${res.kind === 'in' ? 'In the meeting' : 'Clocked out'} ${wibTime(res.at)}</h2>
       <p>${esc(res.message)}</p><p class="muted small">${icon('pin')} ${esc(res.place)}</p><a class="btn block" href="#/m/home">Back to home</a></div>`;
@@ -340,6 +364,8 @@ const profile: Page = {
       el.querySelector('[data-photo]')?.addEventListener('click', async () => {
         const blob = await selfie(el.querySelector<HTMLElement>('[data-cam]')!, 'Good light, face the camera, no hat or mask.');
         if (!blob) return;
+        const bad = await checkProfilePhoto(blob);
+        if (bad) { toast(bad, 'bad'); el.querySelector<HTMLElement>('[data-cam]')!.innerHTML = ''; return; }
         try {
           const path = await uploadImage('profiles', ctx.me.user_id, blob);
           await rpc('set_first_profile_photo', { p_path: path });
@@ -351,6 +377,8 @@ const profile: Page = {
       el.querySelector('[data-change]')?.addEventListener('click', async () => {
         const blob = await selfie(el.querySelector<HTMLElement>('[data-cam]')!, 'Good light, face the camera, no hat or mask.');
         if (!blob) return;
+        const bad = await checkProfilePhoto(blob);
+        if (bad) { toast(bad, 'bad'); el.querySelector<HTMLElement>('[data-cam]')!.innerHTML = ''; return; }
         try {
           const path = await uploadImage('profiles', ctx.me.user_id, blob);
           await rpc('request_profile_photo', { p_path: path });

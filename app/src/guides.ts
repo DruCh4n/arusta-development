@@ -377,7 +377,8 @@ export const GUIDES: Record<string, Guide> = {
     purpose: 'Punches that need a human look: outside the location, no photo, failed face checks, or a clock-out after the shift end.',
     how: [
       'Open a punch to see the selfie, the map point and the distance.',
-      'GPS and photo flags: mark them Reviewed once checked.',
+      'The selfie sits next to the profile photo. Live ✓ means the head-turn check passed, ✗ it failed, – it did not run.',
+      'GPS, photo and face flags: mark them Reviewed once checked.',
       'Late clock-outs: Approve (hours count to the actual clock-out, in whole hours) or Reject (hours count to the rostered end).',
     ],
     rules: ['The decision is saved on the punch itself, so attendance and payroll read the same answer.'],
@@ -436,6 +437,21 @@ export const GUIDES: Record<string, Guide> = {
     how: ['Tick or untick, then Save.'],
     rules: ['Data is still limited by the database: an AM only ever sees their own stores, whatever is ticked here.'],
   },
+  'face-checks': {
+    title: 'Face Checks',
+    purpose: 'Rules for the checks on every clock-in selfie: face match, liveness and anti-spoof.',
+    how: [
+      'Pick a mode for each check. Off: not checked. Shadow: record it and send fails to Attendance Review. Enforce: refuse the punch.',
+      'Lower “Max difference” to make the face match stricter. Raise “Turn needed” to ask for a bigger head turn.',
+      'Refused attempts are listed below with the selfie and the reason.',
+    ],
+    rules: [
+      'The checks run on the employee’s phone with open models that ship with the app. No photo goes to an outside service.',
+      'An enforced check that could not run (old app, no camera) also refuses the punch.',
+      'Anti-spoof looks for 3D head movement: a flat photo or screen does not turn. It is a heuristic, not a certified system, so keep reviewing flagged punches.',
+      'Only Admin and People Team can change the rules.',
+    ],
+  },
   audit: {
     title: 'Audit Log',
     purpose: 'Who changed what, and when, on every important record.',
@@ -451,10 +467,12 @@ export const GUIDES: Record<string, Guide> = {
     purpose: 'Clock in or out with the store code, GPS and a selfie.',
     how: [
       'At the store, tap your name on the counter screen and scan the QR with your phone camera (or type the 6-letter code).',
-      'Allow location and camera. Take the selfie looking straight at the camera.',
+      'Allow location and camera. Look straight at the camera with your face inside the oval; the photo is taken by itself.',
+      'Then turn your head the way the arrow shows (left or right), until it says Done.',
       'Head office: no code needed, clock in anytime.',
     ],
-    rules: ['Clock-in opens 60 minutes before your shift. Clock-out opens at the shift end and closes 60 minutes after.', 'Outside the store area, the punch is still saved but will be reviewed.'],
+    rules: ['Clock-in opens 60 minutes before your shift. Clock-out opens at the shift end and closes 60 minutes after.', 'Outside the store area, the punch is still saved but will be reviewed.',
+      'The selfie is checked on your phone against your profile photo. A printed photo or a screen is refused.', 'The first face check downloads about 7 MB once; after that it is quick.'],
   },
   'm-shift': {
     title: 'My Shift',

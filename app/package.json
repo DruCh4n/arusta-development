@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",
+    "@vladmandic/face-api": "^1.7.15",
     "jspdf": "^4.2.1",
     "qrcode": "1.5.4",
     "xlsx": "0.18.5"
