@@ -19,6 +19,15 @@ const ATTENDANCE_FLOW = {
   ],
 };
 
+const LEAVE_RULES = [
+  'Leave is for Captain, Full-Time and head office staff. PT, JB and Interns cannot request leave, but every barista can use PH days.',
+  'Days counted: baristas skip their rostered days off; head office skips weekends and holidays.',
+  'PH days: a barista who clocks in on a public or company holiday earns one PH day, usable within 30 days; the oldest is used first.',
+  'Approval: store staff → Area Manager. Head office → direct boss (their department leader) → People team. If the boss has no login, that step is skipped.',
+  'Approved leave shows as On Leave in attendance and blocks clock-in. If someone works anyway, the punch wins and the day is marked.',
+  'To change approved leave, the person sends a correction; approving it replaces the original.',
+];
+
 const PAY_RULES = [
   'Paid hours count from the rostered start (arriving early is not paid) to the rostered end, minus breaks.',
   'A Late day is paid from the next whole hour after the start: 08:00 shift, in at 08:15 → paid from 09:00; in at 09:20 → paid from 10:00.',
@@ -28,6 +37,55 @@ const PAY_RULES = [
 ];
 
 export const GUIDES: Record<string, Guide> = {
+  leave: {
+    title: 'Leave',
+    purpose: 'Leave requests waiting for you, who is off, every request, and everyone’s balance.',
+    how: [
+      'Waiting for you: open a request to see the dates, balance, documents and history, then Approve or Reject (a note is required to reject).',
+      'Who’s off: approved leave today and in the next 14 days.',
+      'All requests and Balances can be filtered by store and exported to Excel.',
+    ],
+    rules: LEAVE_RULES,
+    flow: { main: ['Draft', 'Waiting', 'Approved'], side: ['Rejected', 'Cancelled'], notes: ['Head office: Waiting at Direct boss, then at People team.'] },
+  },
+  claims: {
+    title: 'Claims',
+    purpose: 'Money staff spent for the store or company, to be paid back through payroll.',
+    how: [
+      'Open a claim to see each receipt with its photo.',
+      'Untick a receipt to reject it, or lower its amount to approve less. Approve ticked saves the decision.',
+      'Send back to store returns it to the person to fix and send again. Reject all needs a note.',
+    ],
+    rules: [
+      'Each claim gets a number (CLM-year-00001). Each claim type can cap the amount per receipt and require a photo.',
+      'A claim where no receipt type needs approval is approved as soon as it is sent.',
+      'Store claims go to the Area Manager; head office claims go to the direct boss, then the People team.',
+      'Approved means owed: payment itself happens in payroll.',
+    ],
+    flow: { main: ['Draft', 'Waiting', 'Approved'], side: ['Sent back', 'Rejected', 'Cancelled'] },
+  },
+  'leave-types': {
+    title: 'Leave Types',
+    purpose: 'The kinds of leave people can request, and their yearly allowance.',
+    how: ['Edit a row and press Save. The blank row at the bottom adds a new type.', 'Switch a type off instead of deleting it: past requests keep their type.'],
+    rules: LEAVE_RULES,
+  },
+  'claim-types': {
+    title: 'Claim Types',
+    purpose: 'The kinds of spending people can claim back.',
+    how: ['Set a maximum per receipt, whether a receipt photo is needed, and whether it needs approval.'],
+  },
+  holidays: {
+    title: 'Holidays',
+    purpose: 'National and company holidays. They change how leave days are counted and earn baristas PH days.',
+    how: ['Sync national holidays pulls Indonesia’s list for the year from a public calendar service. If it fails, add them by hand.', 'Add company holiday for your own days off.'],
+  },
+  departments: {
+    title: 'Departments',
+    purpose: 'The head-office tree that decides who is someone’s direct boss.',
+    how: ['Add departments, put one inside another with “Part of”, and pick a leader.', 'Put people into departments on the Employees page.'],
+    rules: ['A person’s direct boss is the leader of their department. A leader’s own boss is the leader of the department above.'],
+  },
   home: {
     title: 'Today',
     purpose: 'What is happening on the floor right now, and what is waiting for you.',
@@ -177,6 +235,31 @@ export const GUIDES: Record<string, Guide> = {
     purpose: 'Your attendance history, and corrections when a time is wrong or missing.',
     how: ['Tap a day, then “Request a correction”. Give the right time, a reason and at least one photo.', 'You can withdraw a correction while it is waiting.'],
     flow: { main: ['waiting', 'approved'], side: ['rejected', 'withdrawn'], notes: ['A rejection always comes with a note from the People team.'] },
+  },
+  'm-leave': {
+    title: 'My Leave',
+    purpose: 'Your leave balance and requests.',
+    how: [
+      'Request leave: pick a type and dates; add a document if needed (e.g. a doctor’s letter). Save a draft or Send.',
+      'Tap a request to see where it is, cancel it while it is waiting, or change the dates of approved leave.',
+    ],
+    rules: LEAVE_RULES,
+    flow: { main: ['Draft', 'Waiting', 'Approved'], side: ['Rejected', 'Cancelled'] },
+  },
+  'm-claims': {
+    title: 'My Claims',
+    purpose: 'Claim back money you spent for the store or company.',
+    how: [
+      'New claim: add one receipt per purchase, with the date, amount and a photo of the receipt.',
+      'Save a draft to finish later, or Send. If a claim is sent back, open it, fix it and send it again.',
+      'Approved amounts are paid through payroll.',
+    ],
+    flow: { main: ['Draft', 'Waiting', 'Approved'], side: ['Sent back', 'Rejected', 'Cancelled'] },
+  },
+  'm-approvals': {
+    title: 'Approvals',
+    purpose: 'Leave and claims waiting for your decision.',
+    how: ['Tap a request to see it in full, then approve or reject. Claims can be approved receipt by receipt.'],
   },
   'm-profile': {
     title: 'Profile',

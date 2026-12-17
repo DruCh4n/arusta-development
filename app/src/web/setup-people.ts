@@ -49,7 +49,10 @@ export const employeesPage: Page = {
 
     async function edit(id?: string) {
       const e = emps.find((x) => x.id === id);
-      const hist = e ? await q<Row[]>(sb.from('position_history').select('*').eq('employee_id', e.id).order('from_date', { ascending: false })) : [];
+      const [hist, deps] = await Promise.all([
+        e ? q<Row[]>(sb.from('position_history').select('*').eq('employee_id', e.id).order('from_date', { ascending: false })) : Promise.resolve([] as Row[]),
+        q<Row[]>(sb.from('departments').select('id, name').order('name')),
+      ]);
       const m = modal(e ? e.full_name : 'Add employee', `<form class="form">
         <div class="row2"><label>Full name<input name="full_name" value="${esc(e?.full_name ?? '')}" required></label>
           <label>Email (= login email)<input type="email" name="email" value="${esc(e?.email ?? '')}" required></label></div>
@@ -59,6 +62,7 @@ export const employeesPage: Page = {
         <div class="row3"><label>Home store<select name="home_store_id"><option value="">—</option>${ctx.stores.map((s) => `<option value="${s.id}" ${e?.home_store_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
           <label>Phone<input name="phone" value="${esc(e?.phone ?? '')}"></label>
           <label class="chk"><input type="checkbox" name="is_test" ${e?.is_test ? 'checked' : ''}> Test person</label></div>
+        <div class="row3"><label>Department<select name="department_id"><option value="">—</option>${deps.map((d) => `<option value="${d.id}" ${e?.department_id === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label></div>
         <div class="row3"><label>Hire date<input type="date" name="hire_date" value="${e?.hire_date ?? ''}"></label>
           <label>First working day<input type="date" name="first_work_day" value="${e?.first_work_day ?? ''}"></label>
           <label>Last working day<input type="date" name="last_work_day" value="${e?.last_work_day ?? ''}"></label></div>
@@ -70,7 +74,7 @@ export const employeesPage: Page = {
         const fd = new FormData(form);
         const s = (k: string) => (String(fd.get(k) ?? '').trim() || null);
         const row = { full_name: s('full_name'), email: s('email')!.toLowerCase(), kind: s('kind'), position: s('position'), ho_role: s('ho_role'),
-          home_store_id: s('home_store_id'), phone: s('phone'), hire_date: s('hire_date'), first_work_day: s('first_work_day'), last_work_day: s('last_work_day'), is_test: fd.has('is_test') };
+          home_store_id: s('home_store_id'), department_id: s('department_id'), phone: s('phone'), hire_date: s('hire_date'), first_work_day: s('first_work_day'), last_work_day: s('last_work_day'), is_test: fd.has('is_test') };
         try {
           if (e) await q(sb.from('employees').update(row).eq('id', e.id));
           else await q(sb.from('employees').insert(row));

@@ -34,6 +34,13 @@ const P: Record<string, string> = {
   monitor: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   refresh: '<path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  receipt: '<path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
+  tag: '<path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  tree: '<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
+  file: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/>',
 };
 export const icon = (name: string, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] ?? ''}</svg>`;
 
@@ -42,7 +49,7 @@ const TONE: Record<string, string> = {
   Present: 'ok', Late: 'warn', 'Clocked In': 'info', 'Not in yet': 'warn', Absent: 'bad', Incomplete: 'bad',
   'GPS Issue': 'bad', Scheduled: 'muted', 'Day Off': 'muted', 'On Leave': 'info',
   waiting: 'warn', approved: 'ok', rejected: 'bad', withdrawn: 'muted',
-  flagged: 'bad', reviewed: 'ok', pending: 'warn',
+  flagged: 'bad', reviewed: 'ok', pending: 'warn', Waiting: 'warn',
 };
 export const pill = (s: string, label = s) => `<span class="pill ${TONE[s] ?? 'muted'}">${esc(label)}</span>`;
 

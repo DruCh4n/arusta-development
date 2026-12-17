@@ -2,6 +2,7 @@ import { sb, q, rpc, uploadImage, signedUrls, wibDate, wibTime, addDays, weekSta
 import { esc, icon, pill, toast, fail, empty, modal, busy } from '../ui';
 import type { Ctx, Page } from '../web/pages';
 import { selfie, locate, shrink, type Fix } from './camera';
+import { REQUEST_PAGES } from './requests';
 
 const go = (h: string) => (location.hash = h);
 
@@ -19,11 +20,20 @@ const home: Page = {
       ]);
       const mine = days.filter((d) => d.employee_id === ctx.me.employee_id);
       const t = mine.find((d) => d.work_date === today);
+      const approver = ['admin', 'pt', 'ops_head', 'am'].includes(ctx.me.people_role) || (await rpc<boolean>('i_am_boss'));
+      const waiting = approver ? ((await rpc<Row[]>('my_badges'))[0] ?? {}) : {};
+      const nWait = Number(waiting.leave ?? 0) + Number(waiting.claims ?? 0);
       el.innerHTML = `${!emp[0]?.profile_photo_path ? `<a class="pcard warn-card" href="#/m/profile">${icon('camera')}<div><b>Set your profile photo</b><small>Every clock-in selfie is checked against it.</small></div></a>` : ''}
         <div class="pcard hero-card">${clockCard(state, t)}</div>
         <h3 class="psec">Next 7 days</h3>
         <div class="plist">${mine.length ? mine.map((d) => `<div class="prow"><div><b>${esc(dayLabel(d.work_date))}</b><small>${esc(d.store_name ?? '')}</small></div>
           <div class="r"><b>${esc(d.shift_label ?? '')}</b><small>${esc(d.break_label ?? '')}</small></div></div>`).join('') : empty('No shifts this week yet.')}</div>
+        <h3 class="psec">More</h3>
+        <div class="plist">
+          ${approver ? `<a class="prow click" href="#/m/approvals"><div><b>${icon('inbox')} Approvals</b><small>Leave and claims waiting for you</small></div><div class="r"><b class="${nWait ? 'warn-t' : ''}">${nWait || ''}</b></div></a>` : ''}
+          <a class="prow click" href="#/m/attendance"><div><b>${icon('list')} My attendance</b><small>Last 30 days and corrections</small></div><div class="r">${icon('right')}</div></a>
+          <a class="prow click" href="#/m/profile"><div><b>${icon('user')} Profile</b><small>Photo and password</small></div><div class="r">${icon('right')}</div></a>
+        </div>
         ${ctx.me.people_role !== 'staff' ? `<a class="pcard" href="#/home">${icon('monitor')}<div><b>Open the web version</b><small>Schedule, review and reports</small></div></a>` : ''}`;
     } catch (e) { fail(el, e); }
   },
@@ -31,6 +41,9 @@ const home: Page = {
 
 function clockCard(s: Row | undefined, today: Row | undefined): string {
   if (!s) return `<b>No employee record</b><p class="muted">Ask the People team to link your login.</p>`;
+  if (s.next_action === 'leave') {
+    return `<small class="muted">Today</small><h2>You’re on leave 🌴</h2>${today ? pill(today.status) : ''}<p class="muted">${esc(today?.leave_type ?? 'Approved leave')}. Clock-in is closed for today.</p><a class="btn block" href="#/m/leave">My leave</a>`;
+  }
   if (s.kind === 'ho') {
     return `<small class="muted">Head office</small><h2>${s.next_action === 'out' ? 'You’re clocked in' : 'Ready when you are'}</h2>
       <a class="btn primary big block" href="#/m/clock">${icon('clock')}${s.next_action === 'out' ? 'Clock out' : 'Clock in'}</a>`;
@@ -41,6 +54,7 @@ function clockCard(s: Row | undefined, today: Row | undefined): string {
     case 'out': return `<small class="muted">${esc(s.store_name)}</small><h2>${esc(s.shift_label)}</h2>${status}<a class="btn primary big block" href="#/m/clock">${icon('clock')}Clock out</a><p class="muted small">Clock-out closes 60 minutes after the shift end.</p>`;
     case 'wait_out': return `<small class="muted">${esc(s.store_name)}</small><h2>On shift · ${esc(s.shift_label)}</h2>${status}<p class="muted">Clock-out opens at ${wibTime(s.opens_at)}.</p>`;
     case 'done': return `<small class="muted">${esc(s.store_name)}</small><h2>Shift done ✓</h2>${status}<p class="muted">${esc(s.shift_label)}</p>`;
+    case 'leave': return `<small class="muted">Today</small><h2>You’re on leave 🌴</h2>${today ? pill(today.status) : ''}<p class="muted">${esc(today?.leave_type ?? 'Approved leave')}. Clock-in is closed for today.</p><a class="btn block" href="#/m/leave">My leave</a>`;
     case 'missed': return `<h2>Missed your clock-in?</h2><p class="muted">The shift ${esc(s.shift_label)} has ended. Ask for a correction with a photo.</p><a class="btn block" href="#/m/attendance">Request a correction</a>`;
     default: return s.shift_label
       ? `<small class="muted">Next shift</small><h2>${esc(s.shift_label)}</h2><p class="muted">${esc(s.store_name ?? '')} · clock-in opens ${wibTime(s.opens_at)}</p>`
@@ -143,7 +157,7 @@ const shift: Page = {
 
 // ── My Attendance & Corrections ─────────────────────────────────────────
 const attendance: Page = {
-  key: 'attendance', title: 'Attendance', icon: 'list', section: 'phone', tab: true,
+  key: 'attendance', title: 'Attendance', icon: 'list', section: 'phone',
   render(el, ctx) {
     el.innerHTML = empty('Loading…');
     async function load() {
@@ -204,7 +218,7 @@ function correctionForm(ctx: Ctx, days: Row[], done: () => void) {
 
 // ── Profile ─────────────────────────────────────────────────────────────
 const profile: Page = {
-  key: 'profile', title: 'Profile', icon: 'user', section: 'phone', tab: true,
+  key: 'profile', title: 'Profile', icon: 'user', section: 'phone',
   async render(el, ctx) {
     el.innerHTML = empty('Loading…');
     try {
@@ -239,4 +253,4 @@ const profile: Page = {
   },
 };
 
-export const PHONE_PAGES: Page[] = [home, clock, shift, attendance, profile];
+export const PHONE_PAGES: Page[] = [home, clock, shift, ...REQUEST_PAGES, attendance, profile];

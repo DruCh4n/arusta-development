@@ -2,7 +2,7 @@ import { rpc, wibDate, addDays, wibTime, dayLabel, hours, type Row } from '../su
 import { esc, icon, pill, fail, empty, exportExcel } from '../ui';
 import { storeSelect, setParams, type Page } from './pages';
 
-const STATUSES = ['Scheduled', 'Not in yet', 'Clocked In', 'Present', 'Late', 'Incomplete', 'Absent', 'GPS Issue', 'Day Off'];
+const STATUSES = ['Scheduled', 'Not in yet', 'Clocked In', 'Present', 'Late', 'Incomplete', 'Absent', 'GPS Issue', 'On Leave', 'Day Off'];
 
 export const attendancePage: Page = {
   key: 'attendance', title: 'Attendance Report', icon: 'list', section: 'Shift & Attendance',
@@ -68,7 +68,7 @@ export const attendancePage: Page = {
           <td class="nowrap">${r.is_late && r.paid_from ? `<b>${wibTime(r.paid_from)}</b> <span class="tiny muted">(${r.late_minutes} min late)</span>` : r.paid_from ? wibTime(r.paid_from) : '—'}</td>
           <td class="r nowrap">${hours(r.paid_minutes)}</td>
           <td class="r">${r.overtime_minutes ? hours(r.overtime_minutes) : ''}</td>
-          <td class="tiny">${[r.corrected && 'Corrected', r.late_out_status === 'pending' && 'Late out: pending', r.late_out_status === 'rejected' && 'Late out: rejected', r.photo_issue && 'No photo'].filter(Boolean).join(' · ')}</td>
+          <td class="tiny">${[r.leave_type && (r.leave_conflict ? `Worked during ${r.leave_type}` : r.leave_type + (r.leave_paid === false ? ' (unpaid)' : '')), r.corrected && 'Corrected', r.late_out_status === 'pending' && 'Late out: pending', r.late_out_status === 'rejected' && 'Late out: rejected', r.photo_issue && 'No photo'].filter(Boolean).join(' · ')}</td>
         </tr>`).join('')}</tbody></table>` : empty('No attendance for these filters.');
     }
 
@@ -92,7 +92,7 @@ export const attendancePage: Page = {
       'In place': r.in_place ?? '', Status: r.status, Late: r.is_late ? 'Yes' : '', 'Late minutes': r.late_minutes || '',
       'Paid from (WIB)': r.paid_from ? wibTime(r.paid_from) : '', 'Paid to (WIB)': r.paid_to ? wibTime(r.paid_to) : '',
       'Paid hours': r.paid_minutes != null ? +(r.paid_minutes / 60).toFixed(2) : '', 'Overtime hours': r.overtime_minutes ? +(r.overtime_minutes / 60).toFixed(2) : '',
-      Corrected: r.corrected ? 'Yes' : '', 'Late clock-out': r.late_out_status === 'none' ? '' : r.late_out_status,
+      Leave: r.leave_type ?? '', 'Worked on leave': r.leave_conflict ? 'Yes' : '', Corrected: r.corrected ? 'Yes' : '', 'Late clock-out': r.late_out_status === 'none' ? '' : r.late_out_status,
     }))));
 
     load();

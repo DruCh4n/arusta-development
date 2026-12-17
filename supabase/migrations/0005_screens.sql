@@ -53,21 +53,11 @@ begin
   if not found then raise exception 'You already have a profile photo. Changing it needs approval from the People team.'; end if;
 end $$;
 
--- Menu badges: what is waiting for the signed-in manager.
-create or replace function my_badges() returns table (review integer, corrections integer)
-language sql stable security definer set search_path = public as $$
-  select
-    (select count(*)::int from punches p where is_manager() and can_employee(p.employee_id)
-       and (p.review_status = 'flagged' or p.late_out_status = 'pending')),
-    (select count(*)::int from attendance_corrections k where is_manager() and can_employee(k.employee_id)
-       and k.status = 'waiting' and k.employee_id is distinct from my_employee_id())
-$$;
-
 do $$
 declare f text;
 begin
   foreach f in array array['planned_minutes(position_t,timestamptz,timestamptz)', 'schedule_week(uuid,date)',
-    'my_store_roster(date)', 'set_first_profile_photo(text)', 'my_badges()'] loop
+    'my_store_roster(date)', 'set_first_profile_photo(text)'] loop
     execute format('revoke execute on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);
   end loop;

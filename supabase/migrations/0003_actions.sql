@@ -50,6 +50,9 @@ begin
   if c.cell_id is null then
     raise exception 'No shift to clock right now. Clock-in opens 60 minutes before the shift.';
   end if;
+  if on_leave(p_employee, c.work_date) then
+    raise exception '% is on approved leave today.', (select full_name from employees where id = p_employee);
+  end if;
   delete from clock_codes k where k.employee_id = p_employee and k.used_at is null;
   loop
     v_code := '';
@@ -96,6 +99,7 @@ begin
 
   c := current_cell(v_emp, k.store_id);
   if c.cell_id is null then raise exception 'No shift to clock right now.'; end if;
+  if on_leave(v_emp, c.work_date) then raise exception 'You are on approved leave today, so you can’t clock in.'; end if;
 
   select exists (select 1 from punches p where p.employee_id = v_emp and p.work_date = c.work_date and p.kind = 'in'),
          exists (select 1 from punches p where p.employee_id = v_emp and p.work_date = c.work_date and p.kind = 'out')
@@ -165,6 +169,7 @@ begin
   if not (setting('ho_clock_enabled', 'true'::jsonb))::text::boolean then
     raise exception 'Head office clock is switched off.';
   end if;
+  if on_leave(v_emp, wib_today()) then raise exception 'You are on approved leave today, so you can’t clock in.'; end if;
   if p_selfie is not null and split_part(p_selfie, '/', 1) <> auth.uid()::text then
     raise exception 'Selfie upload is not yours.';
   end if;
@@ -192,6 +197,10 @@ declare
 begin
   if v_emp is null then return; end if;
   select e.kind into v_kind from employees e where e.id = v_emp;
+  if on_leave(v_emp, wib_today()) then
+    return query select v_kind, null::text, null::text, 'leave'::text, null::timestamptz, wib_today();
+    return;
+  end if;
   if v_kind = 'ho' then
     select p.kind into v_last from punches p where p.employee_id = v_emp and p.work_date = wib_today() order by p.at desc limit 1;
     return query select v_kind, null::text, null::text, case when v_last = 'in' then 'out' else 'in' end, null::timestamptz, wib_today();

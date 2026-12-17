@@ -109,7 +109,7 @@ async function refreshBadges() {
   try {
     const { data } = await sb.rpc('my_badges');
     const b = (data as Row[])?.[0] ?? {};
-    for (const [k, v] of Object.entries({ review: b.review, corrections: b.corrections })) {
+    for (const [k, v] of Object.entries({ review: b.review, corrections: b.corrections, leave: b.leave, claims: b.claims })) {
       document.querySelectorAll<HTMLElement>(`[data-badge="${k}"]`).forEach((el) => {
         el.hidden = !v;
         el.textContent = String(v ?? '');

@@ -4,9 +4,12 @@
 begin;
 
 -- ── wipe ────────────────────────────────────────────────────────────────
+delete from approval_log; delete from claims; delete from leave_requests;
+delete from holidays where name like '%(demo)';
 delete from punches; delete from attendance_corrections; delete from clock_codes;
 delete from schedule_weeks; delete from schedule_cells;
 delete from auth.users where email like '%@arusta.demo';
+update departments set leader_employee_id = null; delete from departments;
 delete from employees where email like '%@arusta.demo';
 delete from attendance_locations; delete from store_hours; delete from stores; delete from shift_templates;
 
@@ -57,7 +60,8 @@ from (values
   ('Agus Setiawan', 'agus@arusta.demo', 'barista', 'PT', null, 'BSD', '2025-11-03'),
   ('Tester Satu', 'tester@arusta.demo', 'barista', 'PT', null, 'PRC', '2026-01-01'),
   ('Maya Kusuma', 'maya@arusta.demo', 'ho', 'HO', 'People & Talent Lead', null, '2022-04-04'),
-  ('Andre Halim', 'andre@arusta.demo', 'ho', 'HO', 'Finance Officer', null, '2024-05-20')
+  ('Andre Halim', 'andre@arusta.demo', 'ho', 'HO', 'Finance Officer', null, '2024-05-20'),
+  ('Dewi Anggraini', 'dewi@arusta.demo', 'ho', 'HO', 'Finance Manager', null, '2021-09-13')
 ) v(name, email, kind, pos, ho_role, store, hired);
 
 -- ── logins ─────────────────────────────────────────────────────────────
@@ -88,6 +92,7 @@ select pg_temp.login('rina@arusta.demo', 'Rina Wulandari', 'staff', '{}');
 select pg_temp.login('budi@arusta.demo', 'Budi Santoso', 'staff', '{}');
 select pg_temp.login('sari@arusta.demo', 'Sari Indah', 'staff', '{}');
 select pg_temp.login('andre@arusta.demo', 'Andre Halim', 'staff', '{}');
+select pg_temp.login('dewi@arusta.demo', 'Dewi Anggraini', 'staff', '{}');
 
 -- ── schedule: last week, this week, next week ─────────────────────────
 -- Each person gets a rotating pattern; one day off per week.
@@ -144,5 +149,61 @@ where not r.is_day_off and r.work_date < wib_today()
 update punches p set late_out_status = 'pending'
 from schedule_resolved r
 where r.cell_id = p.schedule_cell_id and p.kind = 'out' and p.at > r.sched_end + interval '15 minutes';
+
+-- ── departments: the "direct boss" rule ───────────────────────────────
+insert into departments (name) values ('Head Office');
+insert into departments (name, parent_id, leader_employee_id) values
+  ('People & Talent', (select id from departments where name = 'Head Office'), (select id from employees where email = 'maya@arusta.demo')),
+  ('Finance', (select id from departments where name = 'Head Office'), (select id from employees where email = 'dewi@arusta.demo'));
+update employees set department_id = (select id from departments where name = 'People & Talent') where email = 'maya@arusta.demo';
+update employees set department_id = (select id from departments where name = 'Finance') where email in ('andre@arusta.demo', 'dewi@arusta.demo');
+
+-- ── a company holiday 6 days ago: baristas who clocked in earn a PH day ──
+insert into holidays (holiday_date, name, kind) values (wib_today() - 6, 'Company anniversary (demo)', 'company');
+
+-- ── leave ──────────────────────────────────────────────────────────────
+-- Fajar was on approved leave yesterday (his punches that day are removed so it shows On Leave).
+delete from punches where work_date = wib_today() - 1 and employee_id = (select id from employees where email = 'fajar@arusta.demo');
+insert into leave_requests (employee_id, type_id, start_date, end_date, days, reason, status, step, boss_employee_id, submitted_at, decided_at)
+select e.id, (select id from leave_types where code = v.code), v.f, v.t, leave_days(e.id, v.f, v.t), v.reason, v.status, v.step,
+  (select id from employees where email = v.boss), now() - interval '2 days', case when v.status = 'approved' then now() - interval '1 day' end
+from (values
+  ('fajar@arusta.demo', 'ANNUAL', wib_today() - 1, wib_today() - 1, 'Family event', 'approved', 'am', null),
+  ('budi@arusta.demo', 'ANNUAL', week_of(wib_today()) + 7, week_of(wib_today()) + 8, 'Going home to Bandung', 'approved', 'am', null),
+  ('lestari@arusta.demo', 'ANNUAL', wib_today() + 10, wib_today() + 11, 'Short holiday', 'submitted', 'am', null),
+  ('rina@arusta.demo', 'ANNUAL', wib_today() + 3, wib_today() + 3, 'Personal matter', 'submitted', 'am', null),
+  ('andre@arusta.demo', 'ANNUAL', wib_today() + 14, wib_today() + 15, 'Wedding of a friend', 'submitted', 'boss', 'dewi@arusta.demo')
+) v(email, code, f, t, reason, status, step, boss)
+join employees e on e.email = v.email;
+insert into approval_log (entity, entity_id, at, actor, action, step)
+select 'leave', r.id, r.submitted_at, (select user_id from user_profiles u where u.email = e.email), 'submitted', r.step
+from leave_requests r join employees e on e.id = r.employee_id;
+insert into approval_log (entity, entity_id, at, actor, action, step)
+select 'leave', r.id, r.decided_at, (select user_id from user_profiles where email = 'rudi.am@arusta.demo'), 'approved', r.step
+from leave_requests r where r.status = 'approved';
+
+-- ── claims ─────────────────────────────────────────────────────────────
+insert into claims (employee_id, store_id, title, status, step, boss_employee_id, submitted_at, decided_at)
+select e.id, e.home_store_id, v.title, v.status, v.step, (select id from employees where email = v.boss),
+  now() - interval '1 day', case when v.status = 'approved' then now() end
+from (values
+  ('rina@arusta.demo', 'Milk and cups restock', 'submitted', 'am', null),
+  ('hendra@arusta.demo', 'Deep clean after flooding', 'approved', null, null),
+  ('andre@arusta.demo', 'Taxi to the tax office', 'submitted', 'boss', 'dewi@arusta.demo')
+) v(email, title, status, step, boss)
+join employees e on e.email = v.email;
+insert into claim_receipts (claim_id, type_id, spent_on, amount, remark, line_status, approved_amount, sort)
+select c.id, (select id from claim_types where name = v.type), wib_today() - v.ago, v.amount, v.remark,
+  case when c.status = 'approved' then 'approved' else 'pending' end, case when c.status = 'approved' then v.amount end, v.n
+from (values
+  ('Milk and cups restock', 1, 'Store supplies', 2, 350000, 'Fresh milk 12 L, emergency'),
+  ('Milk and cups restock', 2, 'Transport', 2, 45000, 'Ojek to the supplier'),
+  ('Deep clean after flooding', 1, 'Cleaning', 5, 120000, 'Cleaning service 2 hours'),
+  ('Taxi to the tax office', 1, 'Transport', 3, 150000, 'Return trip')
+) v(title, n, type, ago, amount, remark)
+join claims c on c.title = v.title;
+insert into approval_log (entity, entity_id, at, actor, action)
+select 'claim', c.id, c.submitted_at, (select user_id from user_profiles u where u.email = e.email), 'submitted'
+from claims c join employees e on e.id = c.employee_id;
 
 commit;
