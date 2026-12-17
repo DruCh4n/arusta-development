@@ -1,0 +1,44 @@
+import type { Me, Row } from '../supa';
+import { homePage } from './home';
+import { schedulePage } from './schedule';
+import { clockPage } from './clock';
+import { attendancePage } from './attendance';
+import { reviewPage, correctionsPage } from './review';
+import { storesPage, templatesPage } from './setup-stores';
+import { employeesPage, usersPage, rolesPage, auditPage } from './setup-people';
+
+export interface Ctx {
+  me: Me;
+  stores: Row[];        // every store the login can read
+  scopeStores: Row[];   // stores the login manages (all for HR roles)
+}
+
+export interface Page {
+  key: string;
+  title: string;
+  icon: string;
+  section: string;
+  tab?: boolean;
+  render: (el: HTMLElement, ctx: Ctx, params: URLSearchParams) => void | Promise<void> | (() => void) | Promise<(() => void) | void>;
+}
+
+export const WEB_PAGES: Page[] = [
+  homePage, schedulePage, clockPage, attendancePage, reviewPage, correctionsPage,
+  storesPage, templatesPage, employeesPage, usersPage, rolesPage, auditPage,
+];
+
+export const badgesChanged = () => window.dispatchEvent(new Event('arusta:badges'));
+
+/** A <select> of stores in scope. */
+export function storeSelect(ctx: Ctx, value: string, opts: { all?: boolean; name?: string } = {}) {
+  const list = ctx.scopeStores;
+  return `<select name="${opts.name ?? 'store'}" class="sel">${opts.all ? `<option value="">All my stores</option>` : ''}${list
+    .map((s) => `<option value="${s.id}" ${s.id === value ? 'selected' : ''}>${s.name}${s.is_test ? ' (practice)' : ''}</option>`)
+    .join('')}</select>`;
+}
+
+/** Keep page filters in the URL so links (e.g. from Home tiles) open the right view. */
+export function setParams(key: string, params: Record<string, string>) {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '')).toString();
+  history.replaceState(null, '', `#/${key}${qs ? '?' + qs : ''}`);
+}

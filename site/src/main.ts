@@ -140,8 +140,9 @@ const strip = ['Work Schedule', 'Selfie clock-in', 'GPS radius', 'Recommended ro
 
 document.getElementById('app')!.innerHTML = `
 <nav class="nav">
-  <a class="brand" href="#top"><span class="logo">${ic('logo')}</span>${BRAND}</a>
+  <a class="brand" href="#top" aria-label="${BRAND}"><span class="logo">${ic('logo')}</span><span class="brand-t">${BRAND}</span></a>
   <div class="links"><a href="#features">Features</a><a href="#clock">Clock-in</a><a href="#rules">Rules</a><a href="#roles">Roles</a><a href="#faq">FAQ</a></div>
+  <a class="signin" href="./app/">Sign in</a>
   <a class="btn primary" href="${demo}" target="_blank" rel="noopener">Request a demo${ic('arrow')}</a>
 </nav>
 

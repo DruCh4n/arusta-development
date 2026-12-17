@@ -392,3 +392,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .nav .brand { font-size: 16px; white-space: nowrap; }
   .nav .logo { width: 30px; height: 30px; }
 }
+
+/* Sign in link to the working app */
+.signin { font-weight: 700; font-size: 15px; color: var(--hero-ink); opacity: 0.85; margin-left: auto; white-space: nowrap; }
+.signin:hover { opacity: 1; }
+@media (max-width: 480px) { .nav .brand-t { display: none; } }
