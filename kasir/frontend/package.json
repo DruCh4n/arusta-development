@@ -1,0 +1,20 @@
+{
+  "name": "kasir-frontend",
+  "private": true,
+  "description": "Builds app/static/css/app.css and copies vendored JS/fonts/icons into app/static. The server never needs Node.",
+  "scripts": {
+    "build": "tailwindcss -c tailwind.config.js -i input.css -o ../app/static/css/app.css --minify",
+    "watch": "tailwindcss -c tailwind.config.js -i input.css -o ../app/static/css/app.css --watch",
+    "vendor": "node vendor.mjs"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17",
+    "@tailwindcss/forms": "0.5.10",
+    "htmx.org": "2.0.4",
+    "alpinejs": "3.14.9",
+    "echarts": "5.6.0",
+    "qrcode-generator": "1.4.4",
+    "@fontsource-variable/inter": "5.2.5",
+    "heroicons": "2.2.0"
+  }
+}

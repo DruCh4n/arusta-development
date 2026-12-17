@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="{{ lang }}" class="h-full bg-slate-50">
+<head>{% include "_head.html" %}<title>{{ t("login.choose") }} · {{ t("app.name") }}</title></head>
+<body class="flex min-h-full items-center justify-center p-5">
+  <div class="card w-full max-w-md p-6">
+    <h1 class="text-xl font-bold text-slate-900">{{ t("login.choose") }}</h1>
+    <p class="mt-1 text-sm text-slate-500">{{ t("login.choose_help") }}</p>
+    <form method="post" action="/login/choose" class="mt-6 space-y-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      {% for a in choices %}
+      <button name="pick" value="{{ a.kind }}:{{ a.id }}" class="flex min-h-[56px] w-full items-center justify-between rounded-xl px-4 text-left ring-1 ring-slate-200 hover:bg-brand-50 hover:ring-brand-300">
+        <span><span class="block font-semibold text-slate-900">{{ a.company_name or t("role.platform_admin") }}</span>
+          <span class="text-sm text-slate-500">{{ t("role." ~ a.role) }}{% if a.company_code %} · {{ a.company_code }}{% endif %}</span></span>
+        {{ icon("chevron-right", "h-5 w-5 text-slate-400") }}
+      </button>
+      {% endfor %}
+    </form>
+  </div>
+</body>
+</html>

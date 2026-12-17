@@ -1,0 +1,11 @@
+{# Toasts: the server's flash message plus any window.toast(text, kind) call. #}
+<div x-data="toasts" data-flash='{{ (flash or none)|tojson }}' class="pointer-events-none fixed inset-x-0 top-3 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6" aria-live="polite">
+  <template x-for="m in items" :key="m.id">
+    <div x-show="m.show" x-transition.opacity.duration.200ms class="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl px-4 py-3 text-sm shadow-lg ring-1"
+         :class="m.kind === 'error' ? 'bg-rose-50 text-rose-800 ring-rose-200' : 'bg-white text-slate-800 ring-slate-200'" role="status">
+      <span class="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full" :class="m.kind === 'error' ? 'bg-rose-500' : 'bg-emerald-500'"></span>
+      <span class="flex-1" x-text="m.text"></span>
+      <button type="button" class="-m-1 rounded p-1 text-slate-400 hover:text-slate-600" @click="m.show = false" aria-label="{{ t('common.close') }}">{{ icon("x-mark", "h-4 w-4") }}</button>
+    </div>
+  </template>
+</div>

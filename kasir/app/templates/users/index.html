@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state, role_chip, active_chip with context %}
+{% block title %}{{ t("user.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("user.title")) %}
+  <a href="/users/new" class="btn-primary">{{ icon("user-plus") }}{{ t("user.new") }}</a>
+{% endcall %}
+{% if users|length > 1 %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("user.name") }}</th><th>{{ t("user.role") }}</th><th>{{ t("user.branches") }}</th><th>Login</th><th>{{ t("user.last_login") }}</th><th></th><th><span class="sr-only">{{ t("common.actions") }}</span></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr class="{{ 'opacity-60' if not u.active }}">
+        <td data-label="{{ t('user.name') }}" class="font-semibold text-slate-900">{{ u.name }}</td>
+        <td data-label="{{ t('user.role') }}">{{ role_chip(u.role) }}</td>
+        <td data-label="{{ t('user.branches') }}" class="text-slate-600">{% if u.role == "owner" %}{{ t("user.all_branches") }}{% else %}{% for b in u.branch_ids %}{{ branch_names.get(b, "—") }}{{ ", " if not loop.last }}{% endfor %}{% endif %}</td>
+        <td data-label="Login" class="text-slate-600">{% if u.email %}<span class="block">{{ u.email }}</span>{% endif %}{% if u.username %}<span class="block font-mono text-xs">@{{ u.username }}</span>{% endif %}</td>
+        <td data-label="{{ t('user.last_login') }}" class="whitespace-nowrap text-slate-600">{{ u.last_login_at|wib if u.last_login_at else t("user.never") }}</td>
+        <td>{{ active_chip(u.active) }}</td>
+        <td class="text-right">{% if can_edit(u) %}<a href="/users/{{ u.id }}" class="btn-ghost px-3" aria-label="{{ t('common.edit') }} {{ u.name }}">{{ icon("pencil-square") }}<span class="sm:sr-only">{{ t("common.edit") }}</span></a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{{ empty_state("users", t("user.empty"), "/users/new", t("user.empty_cta")) }}
+{% endif %}
+{% endblock %}

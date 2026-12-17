@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state, active_chip with context %}
+{% block title %}{{ t("branch.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("branch.title")) %}
+  {% if actor.has("owner") %}<a href="/branches/new" class="btn-primary">{{ icon("plus") }}{{ t("branch.new") }}</a>{% endif %}
+{% endcall %}
+{% if branches %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("branch.name") }}</th><th>{{ t("branch.code") }}</th><th>{{ t("branch.address") }}</th><th>{{ t("branch.location") }}</th><th></th><th><span class="sr-only">{{ t("common.actions") }}</span></th></tr></thead>
+    <tbody>
+    {% for b in branches %}
+      <tr>
+        <td data-label="{{ t('branch.name') }}" class="font-semibold text-slate-900">{{ b.name }}</td>
+        <td data-label="{{ t('branch.code') }}"><span class="font-mono text-slate-700">{{ b.code }}</span></td>
+        <td data-label="{{ t('branch.address') }}" class="text-slate-600">{{ b.address or "—" }}</td>
+        <td data-label="{{ t('branch.location') }}" class="text-slate-600">{% if b.lat is not none %}{{ "%.5f, %.5f"|format(b.lat, b.lng) }} · {{ b.radius_m }} m{% else %}<span class="text-amber-700">{{ t("branch.no_location") }}</span>{% endif %}</td>
+        <td>{{ active_chip(b.active) }}</td>
+        <td class="text-right">{% if actor.has("owner") %}<a href="/branches/{{ b.id }}" class="btn-ghost px-3" aria-label="{{ t('common.edit') }} {{ b.name }}">{{ icon("pencil-square") }}<span class="sm:sr-only">{{ t("common.edit") }}</span></a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{{ empty_state("building-storefront", t("branch.empty"), "/branches/new" if actor.has("owner") else None, t("branch.empty_cta")) }}
+{% endif %}
+{% endblock %}

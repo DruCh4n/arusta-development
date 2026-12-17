@@ -1,0 +1,5 @@
+.venv
+frontend/node_modules
+tests
+**/__pycache__
+.env

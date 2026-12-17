@@ -1,0 +1,60 @@
+# Kasir — POS + Inventory + Attendance (multi-company)
+
+A separate product inside this repository. It shares nothing with Arusta Development
+(its own code, database, logins and deploy). Default language: Bahasa Indonesia; English available.
+
+**Stack:** Python 3.12 · FastAPI · PostgreSQL 16 (Row-Level Security) · SQLAlchemy 2 + Alembic ·
+Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files vendored in `app/static`, no CDN).
+
+## Phase status
+
+| Phase | Status |
+| --- | --- |
+| 1 · Tenancy core: roles, RLS, both logins, sessions, CSRF, audit, branches, users, i18n, UI shell | ✅ |
+| 2 · Catalog: categories, products, recipes, per-branch prices, tax settings, images | next |
+| 3 · POS online · 4 · Stock documents · 5 · Offline POS · 6 · Attendance · 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | to do |
+
+## How it is put together
+
+- **Tenant isolation in the database.** Every tenant table has `company_id` and an RLS policy
+  `tenant_isolation` on `app.current_company_id()`. Each request transaction starts with
+  `set_config('app.company_id', …, true)` and `set_config('timezone', 'Asia/Jakarta', true)`
+  (`app/db.py`). Composite foreign keys `(company_id, x_id)` make cross-company links impossible.
+  Branch scope (a manager sees only their branches) is checked in `app/services/*`.
+- **Three database roles:** `kasir_owner` owns the tables and runs migrations; `app_rw` (NOLOGIN) holds the
+  grants; `kasir_app` is the runtime login (no BYPASSRLS, not an owner). Lookups before the company is known
+  use small `SECURITY DEFINER` functions (`auth_*`, `platform_list_companies`, `signup_check`).
+- **Sessions** are server-side; only a SHA-256 hash of the token is stored. 5 failed logins lock an account
+  for 15 minutes. CSRF uses a double-submit cookie (`csrftoken` + `csrf_token` field or `X-CSRF-Token` header).
+  Passwords and PINs are hashed with argon2.
+- **Audit log** (`audit_log`, append-only: the app login can only insert) for users, branches and companies.
+- **Time:** `app/clock.py` (`now_wib`, `today_wib`, `to_wib`). **Money:** integer Rupiah, `|rupiah` filter.
+- **Every response** carries `X-Query-Count` and `Server-Timing`; tests fail on N+1 queries.
+
+## Logins
+
+- Owner / manager / platform admin: **email + password**. One email can have accounts in several companies
+  (the login then asks which company).
+- Cashier / staff: **company code + username + 6-digit PIN**.
+
+## Run it locally (developers)
+
+```bash
+cd kasir
+cp .env.example .env            # change every value
+docker compose up --build       # http://localhost:8000
+docker compose exec app python -m app.cli create-platform-admin --email you@example.com
+```
+
+Without Docker: Python 3.12 + PostgreSQL 16, then
+`pip install -r requirements-dev.txt`, set `DATABASE_ADMIN_URL`, `KASIR_OWNER_PASSWORD`, `KASIR_APP_PASSWORD`
+and run `python -m app.cli bootstrap` and `uvicorn app.main:app --reload`.
+
+CLI: `python -m app.cli bootstrap | migrate | create-app-login | create-platform-admin | create-company`
+(`seed-demo` arrives in phase 10).
+
+Tests (real PostgreSQL, database `kasir_test` is rebuilt each run): `pytest -q`.
+
+CSS and vendored files: `cd frontend && npm install && npm run vendor && npm run build` (output committed).
+
+A step-by-step guide for running it on a Mac and the free hosting path (Supabase + Vercel) come in phase 10.

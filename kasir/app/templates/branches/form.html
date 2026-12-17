@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("branch.edit") if branch else t("branch.new") }}{% endblock %}
+{% block content %}
+{% call page_header(t("branch.edit") if branch else t("branch.new")) %}
+  <a href="/branches" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+<form method="post" class="card max-w-3xl space-y-5 p-6" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grid gap-5 sm:grid-cols-3">
+    <div class="sm:col-span-2"><label class="label" for="name">{{ t("branch.name") }}</label>
+      <input class="{{ cls(errors, 'name') }}" id="name" name="name" required maxlength="80" value="{{ values.get('name') or '' }}"{{ aria(errors, 'name') }}>{{ err(errors, 'name') }}</div>
+    <div><label class="label" for="code">{{ t("branch.code") }}</label>
+      <input class="{{ cls(errors, 'code') }} font-mono uppercase" id="code" name="code" required maxlength="8" value="{{ values.get('code') or '' }}" aria-describedby="code-help"{{ aria(errors, 'code') }}>
+      <p class="mt-1 text-xs text-slate-500" id="code-help">{{ t("branch.code_help") }}</p>{{ err(errors, 'code') }}</div>
+  </div>
+  <div><label class="label" for="address">{{ t("branch.address") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+    <textarea class="input" id="address" name="address" rows="2" maxlength="300">{{ values.get('address') or '' }}</textarea></div>
+  <fieldset class="rounded-2xl bg-slate-50 p-4">
+    <legend class="sr-only">{{ t("branch.location") }}</legend>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <p class="text-sm font-semibold text-slate-700">{{ t("branch.location") }}</p>
+      <button type="button" class="btn-secondary" onclick="useHere(this.form)">{{ icon("map-pin") }}{{ t("branch.use_here") }}</button>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-3">
+      <div><label class="label" for="lat">{{ t("branch.lat") }}</label>
+        <input class="{{ cls(errors, 'lat') }}" id="lat" name="lat" inputmode="decimal" value="{{ values.get('lat') if values.get('lat') is not none else '' }}"{{ aria(errors, 'lat') }}>{{ err(errors, 'lat') }}</div>
+      <div><label class="label" for="lng">{{ t("branch.lng") }}</label>
+        <input class="{{ cls(errors, 'lng') }}" id="lng" name="lng" inputmode="decimal" value="{{ values.get('lng') if values.get('lng') is not none else '' }}"{{ aria(errors, 'lng') }}>{{ err(errors, 'lng') }}</div>
+      <div><label class="label" for="radius_m">{{ t("branch.radius") }}</label>
+        <input class="{{ cls(errors, 'radius_m') }}" id="radius_m" name="radius_m" type="number" inputmode="numeric" min="10" max="5000" value="{{ values.get('radius_m') or 100 }}"{{ aria(errors, 'radius_m') }}>{{ err(errors, 'radius_m') }}</div>
+    </div>
+  </fieldset>
+  <label class="flex min-h-[44px] items-center gap-3"><input type="checkbox" name="active" class="h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get('active') }}> <span class="text-sm font-medium">{{ t("common.active") }}</span></label>
+  <div class="flex justify-end gap-2 border-t border-slate-100 pt-5">
+    <a href="/branches" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </div>
+</form>
+<script>
+  function useHere(form) {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((p) => {
+      form.lat.value = p.coords.latitude.toFixed(6);
+      form.lng.value = p.coords.longitude.toFixed(6);
+    }, (e) => window.toast(e.message, 'error'), { enableHighAccuracy: true, timeout: 15000 });
+  }
+</script>
+{% endblock %}

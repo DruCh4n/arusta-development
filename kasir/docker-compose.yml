@@ -1,0 +1,42 @@
+# docker compose up            → app on http://localhost:8000
+# docker compose --profile phone up   → also a temporary public https link for a phone (cloudflared quick tunnel)
+services:
+  db:
+    image: postgres:16
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "timezone=Asia/Jakarta", "-c", "log_timezone=Asia/Jakarta"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      TZ: Asia/Jakarta
+    volumes:
+      - kasir_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      KASIR_OWNER_PASSWORD: ${KASIR_OWNER_PASSWORD:?set KASIR_OWNER_PASSWORD in .env}
+      KASIR_APP_PASSWORD: ${KASIR_APP_PASSWORD:?set KASIR_APP_PASSWORD in .env}
+      DATABASE_ADMIN_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      DATABASE_OWNER_URL: postgresql+psycopg://kasir_owner:${KASIR_OWNER_PASSWORD}@db:5432/kasir
+      DATABASE_URL: postgresql+psycopg://kasir_app:${KASIR_APP_PASSWORD}@db:5432/kasir
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.4.0
+    profiles: ["phone"]
+    command: ["tunnel", "--no-autoupdate", "--url", "http://app:8000"]
+    depends_on: [app]
+
+volumes:
+  kasir_db:

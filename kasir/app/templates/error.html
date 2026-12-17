@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="{{ lang }}" class="h-full bg-slate-50">
+<head>{% include "_head.html" %}<title>{{ title }} · Kasir</title></head>
+<body class="flex min-h-full items-center justify-center p-5">
+  <div class="card w-full max-w-md p-8 text-center">
+    <p class="text-5xl font-bold text-brand-600">{{ code }}</p>
+    <h1 class="mt-4 text-xl font-bold text-slate-900">{{ title }}</h1>
+    <p class="mt-2 text-slate-600">{{ text }}</p>
+    <a href="/" class="btn-primary mt-6">{{ t("error.home") }}</a>
+  </div>
+</body>
+</html>

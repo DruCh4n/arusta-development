@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("platform.new") }}{% endblock %}
+{% block content %}
+{% call page_header(t("platform.new")) %}<a href="/platform" class="btn-secondary">{{ t("common.back") }}</a>{% endcall %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+<form method="post" class="card max-w-3xl space-y-5 p-6" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grid gap-5 sm:grid-cols-2">
+    {% for name, label, typ in (("name", "platform.company_name", "text"), ("code", "platform.company_code", "text"),
+                                ("owner_name", "platform.owner_name", "text"), ("owner_email", "platform.owner_email", "email"),
+                                ("owner_password", "platform.owner_password", "password"),
+                                ("branch_name", "platform.branch_name", "text"), ("branch_code", "platform.branch_code", "text")) %}
+    <div><label class="label" for="{{ name }}">{{ t(label) }}</label>
+      <input class="{{ cls(errors, name) }}{{ ' lowercase' if name == 'code' }}{{ ' uppercase font-mono' if name == 'branch_code' }}" id="{{ name }}" name="{{ name }}" type="{{ typ }}"
+             {% if typ == "password" %}autocomplete="new-password"{% else %}value="{{ values.get(name) or '' }}"{% endif %}{{ aria(errors, name) }}>
+      {% if name == "code" %}<p class="mt-1 text-xs text-slate-500">{{ t("platform.code_help") }}</p>{% endif %}
+      {{ err(errors, name) }}</div>
+    {% endfor %}
+    <div><label class="label" for="business_type">{{ t("platform.business_type") }}</label>
+      <select class="input" id="business_type" name="business_type">
+        {% for b in biz %}<option value="{{ b }}" {{ "selected" if values.get('business_type') == b }}>{{ t("biz." ~ b) }}</option>{% endfor %}
+      </select></div>
+  </div>
+  <div class="flex justify-end gap-2 border-t border-slate-100 pt-5">
+    <a href="/platform" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </div>
+</form>
+{% endblock %}

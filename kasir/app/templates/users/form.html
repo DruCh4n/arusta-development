@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("user.edit") if user else t("user.new") }}{% endblock %}
+{% block content %}
+{% call page_header(t("user.edit") if user else t("user.new")) %}
+  <a href="/users" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+<form method="post" class="card max-w-3xl space-y-6 p-6" novalidate x-data data-role="{{ values.get('role') or 'cashier' }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grid gap-5 sm:grid-cols-2">
+    <div><label class="label" for="name">{{ t("user.name") }}</label>
+      <input class="{{ cls(errors, 'name') }}" id="name" name="name" required maxlength="80" value="{{ values.get('name') or '' }}"{{ aria(errors, 'name') }}>{{ err(errors, 'name') }}</div>
+    <div><label class="label" for="role">{{ t("user.role") }}</label>
+      <select class="{{ cls(errors, 'role') }}" id="role" name="role" @change="$el.form.dataset.role = $el.value"{{ aria(errors, 'role') }}>
+        {% for r in roles %}<option value="{{ r }}" {{ "selected" if values.get('role') == r }}>{{ t("role." ~ r) }}</option>{% endfor %}
+      </select>{{ err(errors, 'role') }}</div>
+  </div>
+
+  <fieldset class="branch-picker">
+    <legend class="label">{{ t("user.branches") }}</legend>
+    <div class="grid gap-2 sm:grid-cols-2">
+      {% for b in branches %}
+      <label class="flex min-h-[44px] items-center gap-3 rounded-xl px-3 ring-1 ring-slate-200 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-300">
+        <input type="checkbox" name="branch_ids" value="{{ b.id }}" class="h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if b.id|string in values.get('branch_ids', []) }}>
+        <span class="text-sm"><span class="font-medium">{{ b.name }}</span> <span class="font-mono text-xs text-slate-500">{{ b.code }}</span></span>
+      </label>
+      {% endfor %}
+    </div>
+    {{ err(errors, 'branch_ids') }}
+  </fieldset>
+
+  <div class="grid gap-5 lg:grid-cols-2">
+    <fieldset class="space-y-4 rounded-2xl bg-slate-50 p-4">
+      <legend class="sr-only">{{ t("user.login_email") }}</legend>
+      <p class="flex items-center gap-2 text-sm font-semibold text-slate-700">{{ icon("envelope", "h-5 w-5") }}{{ t("user.login_email") }}</p>
+      <div><label class="label" for="email">{{ t("user.email") }}</label>
+        <input class="{{ cls(errors, 'email') }}" id="email" name="email" type="email" autocomplete="off" value="{{ values.get('email') or '' }}"{{ aria(errors, 'email') }}>{{ err(errors, 'email') }}</div>
+      <div><label class="label" for="password">{{ t("user.password") }}</label>
+        <input class="{{ cls(errors, 'password') }}" id="password" name="password" type="password" autocomplete="new-password" {% if user %}placeholder="{{ t('user.password_keep') }}"{% endif %}{{ aria(errors, 'password') }}>{{ err(errors, 'password') }}</div>
+    </fieldset>
+    <fieldset class="space-y-4 rounded-2xl bg-slate-50 p-4">
+      <legend class="sr-only">{{ t("user.login_pin") }}</legend>
+      <p class="flex items-center gap-2 text-sm font-semibold text-slate-700">{{ icon("device-tablet", "h-5 w-5") }}{{ t("user.login_pin") }}</p>
+      <div><label class="label" for="username">{{ t("user.username") }}</label>
+        <input class="{{ cls(errors, 'username') }} lowercase" id="username" name="username" autocapitalize="none" autocomplete="off" value="{{ values.get('username') or '' }}"{{ aria(errors, 'username') }}>{{ err(errors, 'username') }}</div>
+      <div><label class="label" for="pin">{{ t("user.pin") }}</label>
+        <input class="{{ cls(errors, 'pin') }} tracking-[0.4em]" id="pin" name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" {% if user %}placeholder="{{ t('user.password_keep') }}"{% endif %}{{ aria(errors, 'pin') }}>{{ err(errors, 'pin') }}</div>
+    </fieldset>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-6">
+    <label class="flex min-h-[44px] items-center gap-3"><input type="checkbox" name="active" class="h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get('active') }}> <span class="text-sm font-medium">{{ t("common.active") }}</span></label>
+    <div class="flex items-center gap-2"><label class="text-sm font-medium" for="lang">{{ t("user.lang") }}</label>
+      <select class="input w-40" id="lang" name="lang">
+        <option value="id" {{ "selected" if values.get('lang') == 'id' }}>Indonesia</option>
+        <option value="en" {{ "selected" if values.get('lang') == 'en' }}>English</option>
+      </select></div>
+  </div>
+  <div class="flex justify-end gap-2 border-t border-slate-100 pt-5">
+    <a href="/users" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </div>
+</form>
+{% endblock %}

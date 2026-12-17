@@ -1,0 +1,37 @@
+{# Form helpers. errors maps field -> i18n key. #}
+{% macro err(errors, name) -%}
+  {%- if errors and errors.get(name) -%}<p class="field-error" id="{{ name }}-error">{{ t(errors[name]) }}</p>{%- endif -%}
+{%- endmacro %}
+
+{% macro cls(errors, name) -%}input{% if errors and errors.get(name) %} input-error{% endif %}{%- endmacro %}
+
+{% macro aria(errors, name) -%}
+  {%- if errors and errors.get(name) %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif -%}
+{%- endmacro %}
+
+{% macro empty_state(icon_name, text, cta_href=None, cta_text=None) %}
+<div class="card flex flex-col items-center px-6 py-14 text-center">
+  <div class="mb-4 rounded-2xl bg-brand-50 p-4 text-brand-600">{{ icon(icon_name, "h-8 w-8") }}</div>
+  <p class="text-slate-600">{{ text }}</p>
+  {% if cta_href %}<a href="{{ cta_href }}" class="btn-primary mt-5">{{ icon("plus") }}{{ cta_text }}</a>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro page_header(title, subtitle=None) %}
+<div class="mb-6 flex flex-wrap items-end justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-bold tracking-tight text-slate-900">{{ title }}</h1>
+    {% if subtitle %}<p class="mt-1 text-sm text-slate-500">{{ subtitle }}</p>{% endif %}
+  </div>
+  <div class="flex flex-wrap gap-2">{{ caller() if caller else "" }}</div>
+</div>
+{% endmacro %}
+
+{% macro role_chip(role) -%}
+{%- set c = {"owner": "chip-violet", "manager": "chip-sky", "cashier": "chip-emerald", "staff": "chip-slate", "platform_admin": "chip-amber"} -%}
+<span class="{{ c.get(role, 'chip-slate') }}">{{ t("role." ~ role) }}</span>
+{%- endmacro %}
+
+{% macro active_chip(active) -%}
+{%- if active %}<span class="chip-emerald">{{ t("common.active") }}</span>{% else %}<span class="chip-slate">{{ t("common.inactive") }}</span>{% endif -%}
+{%- endmacro %}
