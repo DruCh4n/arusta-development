@@ -29,7 +29,20 @@ function homeFor(me: Me): string {
   return isPhone() && me.employee_id ? '/m/home' : '/home';
 }
 
+// Links sent to applicants, new hires, bosses and signers open without a login.
+const PUBLIC_PATHS = ['/apply', '/join', '/assess', '/sign'];
+function publicRoute(): boolean {
+  const { path, params } = parseHash();
+  if (!PUBLIC_PATHS.includes(path)) return false;
+  if (typeof cleanup === 'function') cleanup();
+  cleanup = undefined;
+  document.querySelectorAll('.modal-wrap').forEach((m) => m.remove());
+  import('./public/public').then((m) => m.renderPublic(app, path, params));
+  return true;
+}
+
 async function boot() {
+  if (publicRoute()) return;
   const { data } = await sb.auth.getSession();
   if (!data.session) return renderLogin();
   try {
@@ -52,7 +65,8 @@ async function boot() {
 }
 
 function route() {
-  if (!ctx) return;
+  if (publicRoute()) return;
+  if (!ctx) return void boot();
   if (typeof cleanup === 'function') cleanup();
   cleanup = undefined;
   document.querySelectorAll('.modal-wrap').forEach((m) => m.remove());
@@ -115,6 +129,11 @@ async function refreshBadges() {
         el.hidden = !v;
         el.textContent = String(v ?? '');
       });
+    }
+    const { data: pb } = await sb.rpc('people_badges');
+    const h = (pb as Row[])?.[0] ?? {};
+    for (const [k, v] of Object.entries({ recruitment: h.applications, onboarding: h.onboarding, 'probation-reviews': h.reviews, outbox: h.outbox })) {
+      document.querySelectorAll<HTMLElement>(`[data-badge="${k}"]`).forEach((el) => { el.hidden = !v; el.textContent = String(v ?? ''); });
     }
   } catch { /* badges are best effort */ }
   badgeTimer = window.setTimeout(refreshBadges, 60_000);

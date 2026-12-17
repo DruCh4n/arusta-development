@@ -4,6 +4,8 @@
 begin;
 
 -- ── wipe ────────────────────────────────────────────────────────────────
+delete from outbox; delete from contract_documents; delete from probation_reviews; delete from onboarding_forms; delete from applications;
+update contract_templates set last_number = 0;
 delete from approval_log; delete from claims; delete from leave_requests;
 delete from certificates; delete from photo_requests; delete from data_change_requests; delete from offboarding;
 delete from asset_requests; delete from asset_events; delete from assets;
@@ -367,6 +369,50 @@ begin
   perform request_data_change('{"bank_name": "BCA", "bank_account": "1234500003"}');
   -- Sari asks for the spare store phone.
   perform request_asset((select id from assets where tag = 'PH-002'), 'take', 'My own phone broke; need one for the store group chat');
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+
+-- ── Phase 4b: hiring (all made up) ──────────────────────────────────────
+-- Applicants. Demo applicants have no CV file; real ones upload it on the apply page.
+insert into applications (opening_id, full_name, email, phone, birth_date, address, lat, lng, education, last_job, experience, availability,
+  expected_salary, status, submitted_at, status_at, notes)
+select j.id, a.name, a.email, a.phone, a.bd::date, a.addr, a.lat, a.lng, a.edu, a.last_job, a.exp, a.avail, a.pay, a.status,
+  now() - (a.ago || ' hours')::interval, now() - (a.ago || ' hours')::interval, a.notes
+from (values
+  ('Barista (Part-Time)', 'Gilang Saputra', 'gilang.apply@arusta.demo', '0813-3000-0001', '2003-04-12', 'Jl. Contoh Kebon Sirih No. 4, Jakarta Pusat', -6.1850, 106.8250, 'SMA / SMK', 'Crew at a burger restaurant, 8 months', 'Cashier and kitchen. Learning latte art at home.', 'Part-time', 2800000, 'new', 5, null),
+  ('Barista (Full-Time)', 'Intan Permata', 'intan.apply@arusta.demo', '0813-3000-0002', '2000-09-30', 'Jl. Contoh Tebet No. 9, Jakarta Selatan', -6.2260, 106.8530, 'D3', 'Barista at a café, 2 years', 'Espresso bar, opening and closing, stock counts.', 'Full-time', 5200000, 'new', 20, null),
+  ('Barista (Full-Time)', 'Yoga Pratama', 'yoga.apply@arusta.demo', '0813-3000-0003', '1999-01-05', 'Jl. Contoh Bekasi No. 1, Bekasi', -6.2380, 107.0010, 'SMA / SMK', 'Barista, 1 year', 'Manual brew and espresso.', 'Full-time', 5000000, 'shortlisted', 50, 'Good phone screen. Lives far from the stores.'),
+  ('Barista (Part-Time)', 'Citra Lestari', 'citra.apply@arusta.demo', '0813-3000-0004', '2004-06-18', 'Jl. Contoh Kemang No. 3, Jakarta Selatan', -6.2610, 106.8130, 'S1', null, 'Student; weekend availability.', 'Weekends only', 2500000, 'interview', 70, 'Interview on Saturday 10:00 at SDR.'),
+  ('People & Talent Officer', 'Rizky Hidayat', 'rizky.apply@arusta.demo', '0813-3000-0005', '1997-11-02', 'Jl. Contoh Cikini No. 7, Jakarta Pusat', -6.1900, 106.8400, 'S1', 'HR admin, 3 years', 'Payroll input and recruitment.', 'Full-time', 8000000, 'rejected', 120, 'Asked for more than the budget.')
+) a(job, name, email, phone, bd, addr, lat, lng, edu, last_job, exp, avail, pay, status, ago, notes)
+join job_openings j on j.title = a.job;
+update applications a set (nearest_store_id, distance_km) = (select n.store_id, n.km from nearest_store(a.lat, a.lng) n) where a.lat is not null;
+
+do $$
+declare v_id uuid; v_review uuid;
+begin
+  perform pg_temp.as_user('maya@arusta.demo');
+  -- Hired applicant: onboarding link sent, not filled in yet.
+  update applications set status = 'interview' where email = 'intan.apply@arusta.demo';
+  perform create_onboarding('new', null, (select id from applications where email = 'intan.apply@arusta.demo'), 'intan.apply@arusta.demo', 'Intan Permata',
+    'barista', 'FT', null, (select id from stores where code = 'SDR'), wib_today() + 7);
+  -- A new hire who already sent the form back (waiting for review).
+  v_id := create_onboarding('new', null, null, 'eka.new@arusta.demo', 'Eka Wulandari', 'barista', 'PT', null, (select id from stores where code = 'KMG'), wib_today() + 3);
+  update onboarding_forms set status = 'submitted', submitted_at = now() - interval '3 hours', distance_km = 3.4,
+    data = '{"full_name": "Eka Wulandari", "phone": "0813-3000-0010", "birth_date": "2002-03-14", "nik": "3174000000000010", "address": "Jl. Contoh Kemang Raya No. 10, Jakarta Selatan", "emergency_name": "Ibu Ratna (mother)", "emergency_phone": "0813-3000-1010", "bank_name": "BCA", "bank_account": "1234500010", "npwp": "", "bpjs_kes": "", "bpjs_tk": ""}'
+  where token = v_id;
+  -- Contract documents: one draft and one waiting for signature.
+  perform save_contract_doc(null, (select id from contract_templates where code = 'PKWT'), (select id from employees where email = 'putri@arusta.demo'),
+    '{"full_name": "Putri Amelia", "email": "putri@arusta.demo", "nik": "3171000000000011", "address": "Jl. Contoh No. 11, Tangerang", "position": "Barista (PT)", "store": "BSD City", "start_date": "1 July 2025", "end_date": "30 June 2026", "salary": "Rp 3.100.000"}');
+  v_id := save_contract_doc(null, (select id from contract_templates where code = 'PKWT'), (select id from employees where email = 'budi@arusta.demo'),
+    '{"full_name": "Budi Santoso", "email": "budi@arusta.demo", "nik": "3171000000000002", "address": "Jl. Contoh No. 2, Jakarta", "position": "Barista (FT)", "store": "Sudirman", "start_date": "1 January 2027", "end_date": "31 December 2027", "salary": "Rp 5.400.000"}');
+  perform send_contract_doc(v_id);
+  -- Andre's probation review (made by his contract): Dewi has set the objectives.
+  select id into v_review from probation_reviews where employee_id = (select id from employees where email = 'andre@arusta.demo');
+  if v_review is not null then
+    perform assess_save_objectives((select boss_token from probation_reviews where id = v_review),
+      '[{"objective": "Close the monthly books by working day 5", "how": "Use the closing checklist"}, {"objective": "Reconcile all store petty cash every week", "how": ""}, {"objective": "Cut supplier payment errors to zero", "how": "Two-person check before transfer"}]');
+  end if;
   perform set_config('request.jwt.claims', '', true);
 end $$;
 

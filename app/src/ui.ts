@@ -68,6 +68,7 @@ const TONE: Record<string, string> = {
   waiting: 'warn', approved: 'ok', rejected: 'bad', withdrawn: 'muted',
   flagged: 'bad', reviewed: 'ok', pending: 'warn', Waiting: 'warn',
   Active: 'ok', Expired: 'muted', Revoked: 'muted', cancelled: 'muted', Cleared: 'ok', Offboarding: 'warn', 'Pre-offboarding': 'info',
+  new: 'info', shortlisted: 'info', interview: 'info', hired: 'ok', invited: 'muted', submitted: 'warn', sent: 'info', signed: 'ok', draft: 'muted', queued: 'warn',
   available: 'ok', assigned: 'info', in_repair: 'warn', lost: 'bad', retired: 'muted', Due: 'warn', Overdue: 'bad',
 };
 export const pill = (s: string, label = s) => `<span class="pill ${TONE[s] ?? 'muted'}">${esc(label)}</span>`;

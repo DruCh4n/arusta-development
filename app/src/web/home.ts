@@ -23,10 +23,11 @@ export const homePage: Page = {
     async function load() {
       try {
         const today = wibDate();
-        const [rows, badges, att] = await Promise.all([
+        const [rows, badges, att, hire] = await Promise.all([
           rpc<Row[]>('attendance_days', { p_from: today, p_to: today, p_store: store || null }),
           rpc<Row[]>('my_badges'),
           rpc<Row[]>('needs_attention').catch(() => [] as Row[]),
+          rpc<Row[]>('people_badges').catch(() => [] as Row[]),
         ]);
         const scoped = rows.filter((r) => ctx.scopeStores.some((s) => s.id === r.store_id) || !r.store_id);
         const count = (s: string) => scoped.filter((r) => r.status === s).length;
@@ -59,13 +60,16 @@ export const homePage: Page = {
           : empty('Nobody is rostered today in these stores.');
 
         const b = badges[0] ?? { review: 0, corrections: 0, leave: 0, claims: 0 };
+        const h = hire[0] ?? {};
         el.querySelector('[data-wait]')!.innerHTML = `<a class="wait-row" href="#/review"><span>Punches to review</span><b class="${b.review ? 'warn' : ''}">${b.review}</b></a>
           <a class="wait-row" href="#/corrections"><span>Attendance corrections</span><b class="${b.corrections ? 'warn' : ''}">${b.corrections}</b></a>
           ${ctx.me.pages.includes('shift-changes') ? `<a class="wait-row" href="#/shift-changes"><span>Shift changes</span><b class="${b.shifts ? 'warn' : ''}">${b.shifts ?? 0}</b></a>` : ''}
           ${ctx.me.pages.includes('leave') ? `<a class="wait-row" href="#/leave"><span>Leave requests</span><b class="${b.leave ? 'warn' : ''}">${b.leave}</b></a>` : ''}
           ${ctx.me.pages.includes('claims') ? `<a class="wait-row" href="#/claims"><span>Claims</span><b class="${b.claims ? 'warn' : ''}">${b.claims}</b></a>` : ''}
           ${row('promotions', 'Promotions', b.promotions)}${row('data-updates', 'Data updates', b.data_changes)}
-          ${row('photo-requests', 'Profile photos', b.photos)}${row('assets', 'Asset requests', b.asset_requests, '?tab=requests')}`;
+          ${row('photo-requests', 'Profile photos', b.photos)}${row('assets', 'Asset requests', b.asset_requests, '?tab=requests')}
+          ${row('recruitment', 'New applicants', h.applications)}${row('onboarding', 'Onboarding forms to review', h.onboarding)}
+          ${row('probation-reviews', 'Probations ready to decide', h.reviews)}${row('outbox', 'Messages to send', h.outbox)}`;
         const a = att[0] ?? {};
         const attRows = [row('contracts', 'Contracts ending (30 days)', a.contracts_due, '?tab=due'), row('contracts', 'Probations ending (30 days)', a.probations_due, '?tab=due'),
           row('certificates', 'Certificates expiring', a.certificates_expiring), row('offboarding', 'Leavers not cleared', a.leavers_open)].filter(Boolean);

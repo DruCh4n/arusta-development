@@ -33,7 +33,7 @@ Indonesia-hosted plan.
 | 2 · Leave & claims: leave types & balances, PH days (earned by working a holiday, 30-day use-by), holidays (+ national sync), departments & direct boss, two-step approval (AM, or boss → People team), corrections of approved leave, claims with numbered multi-receipt forms, photos, per-receipt partial approval, send back, auto-approve; leave shows in attendance and blocks clock-in | ✅ |
 | 3 · Scheduling extras: Change Shift (swap / cover, AM then colleague, H-1), Manpower Movement (temporary / permanent), Store & Barista Coverage, Store Captains, Meeting QR (rotating code, 200 m), sales by hour + Recommended Roster with live wage %, Recommended vs Scheduled Hours, HO team attendance for bosses | ✅ |
 | 4a · Employee lifecycle (in-app): statutory numbers & documents (+ bulk import), Promotions (ladder or HO role, dated, approved, position history), Contracts & Probation (due list, extend / permanent / end, superseded kept), Disciplinary (Verbal, SP1→SP3, 6 months, automatic numbering), Assets (+ phone take/return requests), Offboarding clearance, My Data self-service updates, Profile Photo approvals, Service Record, Training & Certificates, Birthdays, Barista Emails, Headcount & Turnover, Data Completeness, HO Roles, Home “Needs attention” | ✅ |
-| 4b · Public forms: recruitment apply wizard, onboarding form, HO probation assessment links, contract e-sign (need email + document generation) | next |
+| 4b · Public forms (no login): job apply wizard with CV upload and nearest-store distance, Recruitment board + job openings, onboarding form for new hires and existing people (approve → employee, documents, first contract, login), HO probation reviews (objectives, manager 360 + Pass/Fail, new-joiner 360, OKR score), contract documents from templates with phone e-signature and signed PDF, Outbox for every message | ✅ (no email service yet: messages are sent by hand from the Outbox) |
 | 5 · Reports & extras | later |
 
 ### Rule decisions assumed (change them if the business says otherwise)
@@ -60,6 +60,11 @@ Indonesia-hosted plan.
 - Offboarding: assets and login are checked automatically (a person with no login counts as switched off).
 - My Data: phone, address, birth date, NIK, emergency contact, bank, NPWP and both BPJS are self-service (with approval). Position, store and dates stay with the People team. Replaced documents are kept as history.
 - Data Completeness counts 13 items (14 for HO: + department). Birthday posts to a group chat are not included (no Lark).
+- Email: no email service is connected (free tiers need their own account). Every message the system would send goes to the **Outbox**, timed for 08:00–20:00 WIB; the People team sends it by email app, WhatsApp or copied link and marks it sent. A bounce scanner does not apply until real email is switched on.
+- Apply: CV required (PDF or photo, max 5 MB), payslip optional. “Near” = 10 km or less in a straight line to the nearest store (address found with OpenStreetMap or the phone's location). The same email can't apply twice for one job while an application is open. Unfinished applications are deleted after 2 days. No Lark Sheet or Google Form import.
+- Onboarding: KTP photo and a 16-digit NIK required. Only the People team hires; Area Managers can send the form to baristas in their stores to complete data. Approving a new hire adds a first contract (default 6-month fixed term, 3 months probation). Only admin and P&T create logins; the password is shown once and never stored.
+- Probation reviews: for head-office people with a probation. The boss is the org-chart reporting line. Up to 7 objectives; the final review and the new-joiner 360 open 14 days before probation ends; OKR score = average objective score × 20. The decision stays on Contracts & Probation.
+- Contract documents: templates are HTML with placeholders instead of Word files; every placeholder must be filled before sending. Numbers run PREFIX/0001/YEAR per template. Signing = drawn signature + typed name + agree box, saved as a PDF; or upload a signed copy. The sample templates are for testing only.
 
 ## Run locally
 
