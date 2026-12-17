@@ -1,5 +1,5 @@
 // Phone pages for Phase 2: My Leave, My Claims, Approvals.
-import { sb, q, rpc, uploadImage, signedUrls, wibDate, dayLabel, type Row } from '../supa';
+import { sb, q, rpc, uploadImage, signedUrls, wibDate, wibTime, dayLabel, type Row } from '../supa';
 import { esc, icon, toast, fail, empty, modal, busy, pill } from '../ui';
 import { openLeave, openClaim, statusPill, dateRange, historyHtml, rp } from '../requests';
 import { badgesChanged, type Ctx, type Page } from '../web/pages';
@@ -282,20 +282,24 @@ const claims: Page = {
 // ── Approvals (Area Managers, People team, and department leaders) ──────
 const approvals: Page = {
   key: 'approvals', title: 'Approvals', icon: 'inbox', section: 'phone',
-  render(el) {
+  render(el, ctx) {
     async function load() {
       el.innerHTML = empty('Loading…');
       try {
-        const [lv, cl] = await Promise.all([
+        const [lv, cl, team] = await Promise.all([
           q<Row[]>(sb.from('leave_view').select('*').eq('can_decide', true).order('start_date')),
           q<Row[]>(sb.from('claims_view').select('*').eq('can_decide', true).order('submitted_at')),
+          rpc<Row[]>('attendance_days', { p_from: wibDate(), p_to: wibDate() }).catch(() => [] as Row[]),
         ]);
+        const mates = team.filter((r) => r.employee_id !== ctx.me.employee_id && r.kind === 'ho');
         el.innerHTML = `<h3 class="psec">Leave · ${lv.length}</h3>
           <div class="plist">${lv.length ? lv.map((r) => `<button class="prow click btnrow" data-l="${r.id}"><div><b>${esc(r.full_name)}</b><small>${esc(r.type_name)} · ${esc(r.store_name ?? 'Head office')}</small></div>
             <div class="r"><b>${esc(dateRange(r.start_date, r.end_date))}</b><small>${r.days} day${r.days == 1 ? '' : 's'}</small></div></button>`).join('') : empty('No leave waiting.')}</div>
           <h3 class="psec">Claims · ${cl.length}</h3>
           <div class="plist">${cl.length ? cl.map((c) => `<button class="prow click btnrow" data-c="${c.id}"><div><b>${esc(c.full_name)}</b><small>${esc(c.number)} · ${esc(c.title ?? '')}</small></div>
-            <div class="r"><b>${rp(c.total_claimed)}</b><small>${c.receipts} receipt${c.receipts == 1 ? '' : 's'}</small></div></button>`).join('') : empty('No claims waiting.')}</div>`;
+            <div class="r"><b>${rp(c.total_claimed)}</b><small>${c.receipts} receipt${c.receipts == 1 ? '' : 's'}</small></div></button>`).join('') : empty('No claims waiting.')}</div>
+          ${mates.length ? `<h3 class="psec">Team attendance today</h3><div class="plist">${mates.map((r) => `<div class="prow"><div><b>${esc(r.full_name)}</b>
+            <small>${r.in_at ? `In ${wibTime(r.in_at)} · ${esc(r.in_place ?? '')}` : 'Not clocked in'}${r.out_at ? ` · out ${wibTime(r.out_at)}` : ''}</small></div><div class="r">${pill(r.status)}</div></div>`).join('')}</div>` : ''}`;
         const done = () => { badgesChanged(); load(); };
         el.querySelectorAll<HTMLElement>('[data-l]').forEach((b) => b.addEventListener('click', () => openLeave(b.dataset.l!, done)));
         el.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => b.addEventListener('click', () => openClaim(b.dataset.c!, done)));

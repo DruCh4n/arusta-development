@@ -31,7 +31,7 @@ Indonesia-hosted plan.
 | 0 · Foundation: logins, People roles, Role Access, AM store scopes, stores & locations, audit log, (i) guides, Excel export, practice/test flag | ✅ |
 | 1 · Attendance core: shift templates, opening hours, break rule, Work Schedule + lock, store counter clock with personal codes, phone clock-in (code + GPS + selfie), head-office clock, statuses & paid hours, Attendance Review, Corrections, Attendance Report, Home “Today on the floor” | ✅ (face match / liveness / anti-spoof are recorded as *pending*; the checks themselves come next) |
 | 2 · Leave & claims: leave types & balances, PH days (earned by working a holiday, 30-day use-by), holidays (+ national sync), departments & direct boss, two-step approval (AM, or boss → People team), corrections of approved leave, claims with numbered multi-receipt forms, photos, per-receipt partial approval, send back, auto-approve; leave shows in attendance and blocks clock-in | ✅ |
-| 3 · Scheduling extras (swap/cover, manpower moves, coverage, captains, meeting QR, recommended roster) | later |
+| 3 · Scheduling extras: Change Shift (swap / cover, AM then colleague, H-1), Manpower Movement (temporary / permanent), Store & Barista Coverage, Store Captains, Meeting QR (rotating code, 200 m), sales by hour + Recommended Roster with live wage %, Recommended vs Scheduled Hours, HO team attendance for bosses | ✅ |
 | 4 · Employee lifecycle | later |
 | 5 · Reports & extras | later |
 
@@ -46,6 +46,11 @@ Indonesia-hosted plan.
 - PH day: one per holiday a barista clocked in on, used oldest first, expires 30 days after the holiday.
 - Routing: store staff → Area Manager. Head office → department leader (their parent department's leader if they lead their own) → People team; a boss with no login is skipped (logged).
 - Approved leave with a punch on the same day: the punch wins and the day is marked “worked during leave”.
+- Change Shift: an approved change may edit a locked week. Only the asker's request waiting for the AM can be cancelled. A rejection needs a note.
+- Temporary moves carry the person's already-planned shifts in those days to the other store; cancelling returns shifts from tomorrow on. Permanent moves change the home store from the start date.
+- Meeting QR: the code rotates every 30 s (the previous code works 30 s more). A barista with a shift that day must clock in with the store code. Meeting punches count as Present but no paid hours are calculated (there's no rostered time).
+- Recommended Roster: sales = average of the last 4 same weekdays with data. Labour cap = hour's sales × wage limit % ÷ average of FT and PT hourly wage (defaults: limit 25%, PT Rp 22,000/h, FT Rp 26,000/h; all editable on Sales Data). Breaks avoid the first two and last hour of a shift when they can. Demo sales are made up.
+- Coverage: a store-day is checked hour by hour over the planned window; a sensible barista week has a day off and at most 48 paid hours.
 - Claims: a claim whose receipt types need no approval is approved on sending. Approved = owed; payment happens in payroll.
 
 ## Run locally

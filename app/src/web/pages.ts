@@ -7,6 +7,8 @@ import { reviewPage, correctionsPage } from './review';
 import { storesPage, templatesPage } from './setup-stores';
 import { leavePage, claimsPage } from './leave';
 import { leaveTypesPage, claimTypesPage, holidaysPage, departmentsPage } from './setup-leave';
+import { shiftChangesPage, movesPage, coveragePage, captainsPage, meetingPage } from './scheduling';
+import { rosterPage, salesPage } from './roster';
 import { employeesPage, usersPage, rolesPage, auditPage } from './setup-people';
 
 export interface Ctx {
@@ -25,9 +27,9 @@ export interface Page {
 }
 
 export const WEB_PAGES: Page[] = [
-  homePage, schedulePage, clockPage, attendancePage, reviewPage, correctionsPage,
+  homePage, schedulePage, rosterPage, coveragePage, shiftChangesPage, movesPage, clockPage, meetingPage, attendancePage, reviewPage, correctionsPage,
   leavePage, claimsPage,
-  storesPage, templatesPage, employeesPage, departmentsPage, leaveTypesPage, claimTypesPage, holidaysPage, usersPage, rolesPage, auditPage,
+  storesPage, captainsPage, templatesPage, salesPage, employeesPage, departmentsPage, leaveTypesPage, claimTypesPage, holidaysPage, usersPage, rolesPage, auditPage,
 ];
 
 export const badgesChanged = () => window.dispatchEvent(new Event('arusta:badges'));

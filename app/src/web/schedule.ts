@@ -31,7 +31,9 @@ export const schedulePage: Page = {
     }));
 
     let locked = false;
-    let state: { cells: Row[]; people: Row[]; hours: Row[]; allEmps: Row[] } = { cells: [], people: [], hours: [], allEmps: [] };
+    let state: { cells: Row[]; people: Row[]; hours: Row[]; allEmps: Row[]; moves: Row[] } = { cells: [], people: [], hours: [], allEmps: [], moves: [] };
+    // A temporary move on a day: lent in (to this store) or lent out (to another store).
+    const moveOn = (empId: string, d: string) => state.moves.find((m) => m.employee_id === empId && d >= m.start_date && d <= m.end_date);
 
     async function load() {
       if (!store) { grid.innerHTML = '<div class="empty">No stores in your scope.</div>'; return; }
@@ -39,18 +41,20 @@ export const schedulePage: Page = {
       el.querySelector('[data-range]')!.textContent = `${dayLabel(week, { day: 'numeric', month: 'short' })} – ${dayLabel(addDays(week, 6), { day: 'numeric', month: 'short', year: 'numeric' })}`;
       grid.innerHTML = '<div class="empty">Loading…</div>';
       try {
-        const [cells, emps, wk, hrs, tpl] = await Promise.all([
+        const [cells, emps, wk, hrs, tpl, moves] = await Promise.all([
           rpc<Row[]>('schedule_week', { p_store: store, p_week: week }),
           q<Row[]>(sb.from('employees').select('id, full_name, position, home_store_id, kind').eq('active', true).order('full_name')),
           q<Row[]>(sb.from('schedule_weeks').select('locked_at').eq('store_id', store).eq('week_start', week)),
           q<Row[]>(sb.from('store_hours').select('*').eq('store_id', store)),
           q<Row[]>(sb.from('shift_templates').select('*').eq('active', true).order('start_time')),
+          q<Row[]>(sb.from('manpower_moves').select('*').eq('kind', 'temporary').eq('status', 'active')
+            .lte('start_date', addDays(week, 6)).gte('end_date', week).or(`to_store_id.eq.${store},from_store_id.eq.${store}`)),
         ]);
         templates = tpl;
         locked = !!wk[0]?.locked_at;
-        const ids = new Set([...emps.filter((e) => e.home_store_id === store && e.kind === 'barista').map((e) => e.id), ...cells.map((c) => c.employee_id), ...extra]);
+        const ids = new Set([...emps.filter((e) => e.home_store_id === store && e.kind === 'barista').map((e) => e.id), ...cells.map((c) => c.employee_id), ...moves.filter((m) => m.to_store_id === store).map((m) => m.employee_id), ...extra]);
         const people = emps.filter((e) => ids.has(e.id)).sort((a, b) => (RANK[a.position] ?? 9) - (RANK[b.position] ?? 9) || a.full_name.localeCompare(b.full_name));
-        state = { cells, people, hours: hrs, allEmps: emps };
+        state = { cells, people, hours: hrs, allEmps: emps, moves };
         draw();
       } catch (e) { fail(grid, e); }
     }
@@ -74,8 +78,13 @@ export const schedulePage: Page = {
         const mine = state.cells.filter((c) => c.employee_id === p.id);
         const total = mine.reduce((s, c) => s + (c.planned_minutes ?? 0), 0);
         const away = p.home_store_id !== store;
-        return `<tr><th class="who-c"><b>${esc(p.full_name)}</b><small>${esc(p.position)}${away ? ' · other store' : ''}</small></th>${days.map((d) => {
+        const lentIn = state.moves.some((m) => m.employee_id === p.id && m.to_store_id === store);
+        const sname = (id: string) => ctx.stores.find((x) => x.id === id)?.name ?? 'another store';
+        return `<tr><th class="who-c"><b>${esc(p.full_name)}</b><small>${esc(p.position)}${lentIn ? ` · lent from ${esc(sname(p.home_store_id))}` : away ? ' · other store' : ''}</small></th>${days.map((d) => {
           const c = mine.find((x) => x.work_date === d);
+          const mv = moveOn(p.id, d);
+          if (!c && mv && mv.to_store_id !== store) return `<td><span class="cell ro away-cell" title="Lent to ${esc(sname(mv.to_store_id))}">At ${esc(sname(mv.to_store_id))}</span></td>`;
+          if (!c && lentIn && !mv) return `<td><span class="cell ro away-cell">—</span></td>`;
           const inner = !c ? '<span class="add">+</span>'
             : c.is_day_off ? '<span class="off">Off</span>'
             : `<span class="shift" style="--c:${esc(c.color)}"><b>${esc(c.label)}</b><small>${esc(c.template_name ?? 'Custom')}</small>${c.break_label ? `<small class="muted">${esc(c.break_label)}</small>` : ''}</span>`;

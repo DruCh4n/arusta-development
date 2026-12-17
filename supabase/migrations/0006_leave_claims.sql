@@ -727,7 +727,7 @@ select
   p.in_eff, p.out_eff, p.in_place, p.out_place, p.in_id, p.out_id,
   case
     when p.leave_type is not null and p.in_eff is null then 'On Leave'
-    when p.is_day_off then 'Day Off'
+    when p.is_day_off and p.in_eff is null then 'Day Off'
     when p.sched_start is null then case when p.out_eff is null then 'Clocked In' else 'Present' end
     when p.in_eff is null and now() < p.sched_start then 'Scheduled'
     when p.in_eff is null and now() < p.sched_end then 'Not in yet'

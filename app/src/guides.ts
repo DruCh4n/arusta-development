@@ -37,6 +37,69 @@ const PAY_RULES = [
 ];
 
 export const GUIDES: Record<string, Guide> = {
+  'shift-changes': {
+    title: 'Shift Changes',
+    purpose: 'Swap and cover requests from baristas, waiting for the area manager.',
+    how: ['Open a request to see both shifts and the history.', 'Approve sends it to the colleague to accept on their phone. Reject needs a note the barista will see.'],
+    rules: [
+      'Rule H-1: only shifts from tomorrow onward can be changed.',
+      'Swap: both work that day at the same store and trade shifts. Cover: a colleague free that day works the shift; the asker is off.',
+      'It can only be approved before the day has passed, and only if neither shift changed since the request.',
+      'When the colleague accepts, both schedules change automatically, even in a locked week.',
+    ],
+    flow: { main: ['Waiting for area manager', 'Waiting for colleague', 'Approved'], side: ['Rejected', 'Declined by colleague', 'Cancelled'], notes: ['The asker can cancel while it waits for the area manager.'] },
+  },
+  moves: {
+    title: 'Manpower Movement',
+    purpose: 'Lend a barista to another store for some days, or move them for good.',
+    how: ['Move a person: pick them, Temporary or Permanent, the store and the dates.', 'Cancel a temporary move before it ends: shifts from tomorrow go back to the home store.'],
+    rules: [
+      'Temporary: they show on the other store’s schedule and clock screen for those days, then return by themselves.',
+      'Permanent: their home store changes from the start date. Shifts from then on move with them.',
+      'Only between stores you look after.',
+    ],
+    flow: { main: ['Starts soon', 'Away now', 'Returned'], side: ['Cancelled', 'Done'] },
+  },
+  coverage: {
+    title: 'Coverage',
+    purpose: 'Is each shop staffed every day, and is each barista’s week sensible?',
+    how: ['Store coverage: people and paid hours per store per day; hours with nobody on are shown.', 'Barista coverage: each person’s week, with a check for no day off or more than 48 hours.', 'Click through to the Work Schedule to fix a gap, or lend someone with Manpower Movement.'],
+  },
+  captains: {
+    title: 'Store Captains',
+    purpose: 'Who leads each store.',
+    how: ['Someone with the Captain position is the captain automatically. Pick a person to override, or “By position” to go back.'],
+    rules: ['Picking a captain never changes anyone’s position. Only promotions do.'],
+  },
+  meeting: {
+    title: 'Meeting QR',
+    purpose: 'Clock baristas in and out of a meeting that has no shift.',
+    how: [
+      'Open this page on your phone at the meeting and tap “Start meeting here”.',
+      'Baristas scan the code with their phone camera and take the usual selfie. They scan again to clock out.',
+      'Keep the page open until everyone has clocked out, then End meeting.',
+    ],
+    rules: ['Baristas must be within 200 m of where you started, and from one of your stores.', 'The code changes every 30 seconds.', 'Someone with a shift today clocks in with the store code instead.', 'Meeting punches show on attendance like any other.'],
+  },
+  roster: {
+    title: 'Recommended Roster',
+    purpose: 'A suggested roster for each day, sized on the store’s own sales by hour.',
+    how: [
+      'Pick a store, week and day. Change who works each shift or its hours; add or remove shifts. The wage % updates as you go.',
+      'Send to work schedule writes the day onto the Work Schedule, where it can still be edited.',
+      'Recommended vs Scheduled compares the hours sales call for with the hours rostered, for the week.',
+    ],
+    rules: [
+      'One person for every 8 items sold in an hour (changeable on Sales Data), capped by the wage limit, never nobody.',
+      'Shifts of 5–8 hours on site. 8-hour shifts go to full-timers; shorter ones to PT and JB.',
+      'Breaks follow the break rule and sit at the quietest hour that doesn’t leave the bar short.',
+    ],
+  },
+  sales: {
+    title: 'Sales Data',
+    purpose: 'Items and sales per store per hour, used by the Recommended Roster.',
+    how: ['Import a CSV with store_code, date, hour, items, revenue.', 'Set the roster rules: items per person, the wage limit and hourly wages.'],
+  },
   leave: {
     title: 'Leave',
     purpose: 'Leave requests waiting for you, who is off, every request, and everyone’s balance.',
@@ -227,8 +290,12 @@ export const GUIDES: Record<string, Guide> = {
   },
   'm-shift': {
     title: 'My Shift',
-    purpose: 'Your schedule and your store’s roster for the week.',
-    how: ['Use the arrows to change week.'],
+    purpose: 'Your week, your store’s roster, and shift changes.',
+    how: [
+      'Tap Change on a shift from tomorrow on: Swap (trade with a colleague who works that day) or Cover (a free colleague takes it and you are off).',
+      'Requests from colleagues show at the top: Accept or Decline. Accepting changes both schedules straight away.',
+    ],
+    flow: { main: ['Waiting for area manager', 'Waiting for colleague', 'Approved'], side: ['Rejected', 'Declined by colleague', 'Cancelled'] },
   },
   'm-attendance': {
     title: 'My Attendance',

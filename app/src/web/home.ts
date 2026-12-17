@@ -58,6 +58,7 @@ export const homePage: Page = {
         const b = badges[0] ?? { review: 0, corrections: 0, leave: 0, claims: 0 };
         el.querySelector('[data-wait]')!.innerHTML = `<a class="wait-row" href="#/review"><span>Punches to review</span><b class="${b.review ? 'warn' : ''}">${b.review}</b></a>
           <a class="wait-row" href="#/corrections"><span>Attendance corrections</span><b class="${b.corrections ? 'warn' : ''}">${b.corrections}</b></a>
+          ${ctx.me.pages.includes('shift-changes') ? `<a class="wait-row" href="#/shift-changes"><span>Shift changes</span><b class="${b.shifts ? 'warn' : ''}">${b.shifts ?? 0}</b></a>` : ''}
           ${ctx.me.pages.includes('leave') ? `<a class="wait-row" href="#/leave"><span>Leave requests</span><b class="${b.leave ? 'warn' : ''}">${b.leave}</b></a>` : ''}
           ${ctx.me.pages.includes('claims') ? `<a class="wait-row" href="#/claims"><span>Claims</span><b class="${b.claims ? 'warn' : ''}">${b.claims}</b></a>` : ''}
           <div class="muted small mt">Leave, claims and shift changes join this list in the next phase.</div>`;

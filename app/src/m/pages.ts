@@ -3,6 +3,7 @@ import { esc, icon, pill, toast, fail, empty, modal, busy } from '../ui';
 import type { Ctx, Page } from '../web/pages';
 import { selfie, locate, shrink, type Fix } from './camera';
 import { REQUEST_PAGES } from './requests';
+import { changePill } from '../web/scheduling';
 
 const go = (h: string) => (location.hash = h);
 
@@ -20,10 +21,12 @@ const home: Page = {
       ]);
       const mine = days.filter((d) => d.employee_id === ctx.me.employee_id);
       const t = mine.find((d) => d.work_date === today);
-      const approver = ['admin', 'pt', 'ops_head', 'am'].includes(ctx.me.people_role) || (await rpc<boolean>('i_am_boss'));
-      const waiting = approver ? ((await rpc<Row[]>('my_badges'))[0] ?? {}) : {};
-      const nWait = Number(waiting.leave ?? 0) + Number(waiting.claims ?? 0);
+      const [boss, badges] = await Promise.all([rpc<boolean>('i_am_boss'), rpc<Row[]>('my_badges')]);
+      const approver = ['admin', 'pt', 'ops_head', 'am'].includes(ctx.me.people_role) || boss;
+      const waiting = badges[0] ?? {};
+      const nWait = approver ? Number(waiting.leave ?? 0) + Number(waiting.claims ?? 0) : 0;
       el.innerHTML = `${!emp[0]?.profile_photo_path ? `<a class="pcard warn-card" href="#/m/profile">${icon('camera')}<div><b>Set your profile photo</b><small>Every clock-in selfie is checked against it.</small></div></a>` : ''}
+        ${waiting.swaps ? `<a class="pcard warn-card" href="#/m/shift">${icon('swap')}<div><b>${waiting.swaps} shift change${waiting.swaps === 1 ? '' : 's'} waiting for you</b><small>A colleague asked you to swap or cover. Tap to answer.</small></div></a>` : ''}
         <div class="pcard hero-card">${clockCard(state, t)}</div>
         <h3 class="psec">Next 7 days</h3>
         <div class="plist">${mine.length ? mine.map((d) => `<div class="prow"><div><b>${esc(dayLabel(d.work_date))}</b><small>${esc(d.store_name ?? '')}</small></div>
@@ -68,6 +71,8 @@ const clock: Page = {
   async render(el, ctx, params) {
     el.innerHTML = empty('Loading…');
     let fixP: Promise<Fix> | null = null;
+    const mcode = (params.get('m') ?? '').toUpperCase();
+    if (mcode) return void meetingFlow(el, ctx, mcode);
     try {
       const [s] = await rpc<Row[]>('my_clock_state');
       const ho = s?.kind === 'ho';
@@ -123,37 +128,129 @@ const clock: Page = {
   },
 };
 
+// Meeting mode (Meeting QR): the code came from the Area Manager's screen. Selfie + GPS, no shift needed.
+async function meetingFlow(el: HTMLElement, ctx: Ctx, code: string) {
+  const fixP = locate();
+  el.innerHTML = `<div class="steps"><span class="on">1 Selfie</span><span>2 Done</span></div>
+    <div class="pcard"><small class="muted">Meeting · code ${esc(code)}</small><h2>Meeting check-in</h2><p class="muted small">You must be within 200 m of the meeting. Scan again at the end to clock out.</p></div>
+    <div data-cam></div><p class="muted small center" data-gps>Getting your location…</p>`;
+  fixP.then((f) => { const g = el.querySelector('[data-gps]'); if (g) g.textContent = f.error ? f.error : `Location found (±${Math.round(f.accuracy!)} m).`; });
+  const blob = await selfie(el.querySelector<HTMLElement>('[data-cam]')!, 'Look straight at the camera, face inside the oval.');
+  if (!blob) return toast('No photo taken.', 'bad');
+  el.innerHTML = `<div class="center-msg"><span class="spin big"></span><p>Saving…</p></div>`;
+  try {
+    const fix = await fixP;
+    let path: string | null = null;
+    try { path = await uploadImage('selfies', ctx.me.user_id, blob); } catch { toast('Selfie upload failed; the punch will be reviewed.', 'bad'); }
+    const [res] = await rpc<Row[]>('meeting_punch', { p_code: code, p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_selfie: path });
+    el.innerHTML = `<div class="done-card"><div class="tick">${icon('check')}</div><h2>${res.kind === 'in' ? 'In the meeting' : 'Clocked out'} ${wibTime(res.at)}</h2>
+      <p>${esc(res.message)}</p><p class="muted small">${icon('pin')} ${esc(res.place)}</p><a class="btn block" href="#/m/home">Back to home</a></div>`;
+  } catch (e) {
+    el.innerHTML = `<div class="done-card bad"><div class="tick">${icon('x')}</div><h2>Not saved</h2><p>${esc((e as Error).message)}</p>
+      <p class="muted small">Scan the code on the meeting screen again to retry.</p><a class="btn block" href="#/m/home">Back to home</a></div>`;
+  }
+}
+
 // ── My Shift ────────────────────────────────────────────────────────────
 const shift: Page = {
   key: 'shift', title: 'My Shift', icon: 'calendar', section: 'phone', tab: true,
   render(el, ctx) {
     let week = weekStart(wibDate());
     el.innerHTML = `<div class="wk-nav"><button class="icon-btn" data-d="-7" aria-label="Previous week">${icon('left')}</button><b data-r></b><button class="icon-btn" data-d="7" aria-label="Next week">${icon('right')}</button></div>
-      <div data-mine></div><h3 class="psec">Store roster</h3><div data-roster></div>`;
+      <div data-changes></div><div data-mine></div><h3 class="psec">Store roster</h3><div data-roster></div>`;
     el.querySelectorAll<HTMLButtonElement>('[data-d]').forEach((b) => b.addEventListener('click', () => { week = addDays(week, Number(b.dataset.d)); load(); }));
     async function load() {
       el.querySelector('[data-r]')!.textContent = `${dayLabel(week, { day: 'numeric', month: 'short' })} – ${dayLabel(addDays(week, 6), { day: 'numeric', month: 'short' })}`;
       try {
-        const [rows, roster] = await Promise.all([
+        const [rows, roster, changes] = await Promise.all([
           rpc<Row[]>('attendance_days', { p_from: week, p_to: addDays(week, 6), p_include_test: true }),
           rpc<Row[]>('my_store_roster', { p_week: week }),
+          rpc<Row[]>('shift_changes_list', { p_scope: 'mine' }),
         ]);
+        drawChanges(changes);
         const mine = rows.filter((r) => r.employee_id === ctx.me.employee_id);
         const total = mine.reduce((s, r) => s + (r.paid_minutes ?? 0), 0);
         el.querySelector('[data-mine]')!.innerHTML = `<div class="plist">${[...Array(7)].map((_, i) => {
           const d = addDays(week, i);
           const r = mine.find((x) => x.work_date === d);
           return `<div class="prow ${d === wibDate() ? 'today' : ''}"><div><b>${esc(dayLabel(d))}</b><small>${esc(r?.store_name ?? '')}</small></div>
-            <div class="r">${r ? `<b>${esc(r.shift_label ?? '')}</b><small>${esc(r.break_label ?? '')}</small>${r.status !== 'Scheduled' && r.status !== 'Day Off' ? pill(r.status) : ''}` : '<small class="muted">—</small>'}</div></div>`;
+            <div class="r">${r ? `<b>${esc(r.shift_label ?? '')}</b><small>${esc(r.break_label ?? '')}</small>${r.status !== 'Scheduled' && r.status !== 'Day Off' ? pill(r.status) : ''}` : '<small class="muted">—</small>'}
+            ${r && r.sched_start && r.status !== 'Day Off' && d > wibDate() ? `<button class="link small" data-change="${d}">${icon('swap')} Change</button>` : ''}</div></div>`;
         }).join('')}</div>${total ? `<p class="muted small">Paid so far this week: ${hours(total)}</p>` : ''}`;
         const days = [...new Set(roster.map((r) => r.work_date))];
         el.querySelector('[data-roster]')!.innerHTML = days.length ? days.map((d) => `<div class="roster-day"><b>${esc(dayLabel(d))}</b>${roster.filter((r) => r.work_date === d && r.label !== 'Off')
           .map((r) => `<div class="${r.is_me ? 'me' : ''}"><span>${esc(r.full_name)}</span><span class="muted">${esc(r.label)}</span></div>`).join('')}</div>`).join('') : empty('No roster yet.');
+        el.querySelectorAll<HTMLButtonElement>('[data-change]').forEach((b) => b.addEventListener('click', () => {
+          const r = mine.find((x) => x.work_date === b.dataset.change)!;
+          changeForm(r, load);
+        }));
       } catch (e) { fail(el.querySelector('[data-mine]')!, e); }
+    }
+    function drawChanges(list: Row[]) {
+      const open = list.filter((c) => ['waiting_am', 'waiting_colleague'].includes(c.status) || c.created_at > new Date(Date.now() - 14 * 864e5).toISOString());
+      const box = el.querySelector<HTMLElement>('[data-changes]')!;
+      box.innerHTML = open.length ? `<h3 class="psec">Shift changes</h3><div class="plist">${open.map((c) => {
+        const askMe = c.for_me && c.status === 'waiting_colleague';
+        const who = c.is_mine ? c.colleague_name : c.requester_name;
+        const what = c.kind === 'swap' ? `Swap: your ${esc(c.is_mine ? c.req_label : c.col_label)} ⇄ ${esc(c.is_mine ? c.col_label : c.req_label)}`
+          : c.is_mine ? `${esc(who)} covers your ${esc(c.req_label)}` : `Cover ${esc(who)}’s ${esc(c.req_label)}`;
+        return `<div class="prow ${askMe ? 'today' : ''}"><div><b>${esc(dayLabel(c.work_date))} · ${c.is_mine ? `with ${esc(who)}` : `from ${esc(who)}`}</b><small>${what}</small>
+          ${c.reason ? `<small>“${esc(c.reason)}”</small>` : ''}${c.am_note && c.status === 'rejected' ? `<small class="note-t">Note: ${esc(c.am_note)}</small>` : ''}</div>
+          <div class="r">${changePill(c.status)}
+            ${askMe ? `<div class="seg"><button class="btn sm" data-dec="${c.id}">Decline</button><button class="btn sm primary" data-acc="${c.id}">Accept</button></div>` : ''}
+            ${c.can_cancel ? `<button class="link small" data-cx="${c.id}">Cancel</button>` : ''}</div></div>`;
+      }).join('')}</div>` : '';
+      box.querySelectorAll<HTMLButtonElement>('[data-acc],[data-dec]').forEach((b) => b.addEventListener('click', async () => {
+        const accept = !!b.dataset.acc;
+        if (accept && !confirm('Accept? Your schedule for that day changes straight away.')) return;
+        busy(b, true);
+        try { await rpc('answer_shift_change', { p_id: b.dataset.acc ?? b.dataset.dec, p_accept: accept, p_note: null }); toast(accept ? 'Accepted. Both schedules are updated.' : 'Declined.'); load(); }
+        catch (e) { toast((e as Error).message, 'bad'); busy(b, false); }
+      }));
+      box.querySelectorAll<HTMLButtonElement>('[data-cx]').forEach((b) => b.addEventListener('click', async () => {
+        if (!confirm('Cancel this request?')) return;
+        try { await rpc('cancel_shift_change', { p_id: b.dataset.cx }); toast('Cancelled.'); load(); } catch (e) { toast((e as Error).message, 'bad'); }
+      }));
     }
     load();
   },
 };
+
+// Change Shift: swap with someone working that day, or ask a free colleague to cover.
+async function changeForm(r: Row, done: () => void) {
+  let cands: Row[] = [];
+  try { cands = await rpc<Row[]>('change_candidates', { p_date: r.work_date }); } catch (e) { return toast((e as Error).message, 'bad'); }
+  const m = modal(`Change ${dayLabel(r.work_date)}`, `<form class="form">
+    <p class="small">Your shift: <b>${esc(r.shift_label)}</b> at ${esc(r.store_name ?? '')}</p>
+    <div class="seg"><label class="chk"><input type="radio" name="kind" value="swap" checked> Swap shift</label><label class="chk"><input type="radio" name="kind" value="cover"> Cover my shift</label></div>
+    <p class="muted small" data-hint></p>
+    <label>Colleague<select name="who" required></select></label>
+    <label>Reason<input name="reason" placeholder="Optional"></label>
+    <p class="muted small">The area manager decides first, then your colleague accepts or declines on their phone.</p>
+    <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Send</button></div></form>`);
+  const f = m.el.querySelector('form')!;
+  const sync = () => {
+    const swap = (f.elements.namedItem('kind') as RadioNodeList).value === 'swap';
+    const list = cands.filter((c) => c.working === swap);
+    m.el.querySelector('[data-hint]')!.textContent = swap ? 'You trade shifts with a colleague who also works that day.' : 'A colleague who is free that day works your shift, and you are off.';
+    (f.elements.namedItem('who') as HTMLSelectElement).innerHTML = list.length
+      ? list.map((c) => `<option value="${c.employee_id}">${esc(c.full_name)} · ${esc(c.emp_position)}${swap ? ` · ${esc(c.shift_label)}` : ''}</option>`).join('')
+      : `<option value="">${swap ? 'Nobody else works that day' : 'Nobody is free that day'}</option>`;
+  };
+  f.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).name === 'kind') sync(); });
+  sync();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    if (!fd.get('who')) return toast('Pick a colleague.', 'bad');
+    const b = f.querySelector<HTMLButtonElement>('.primary')!;
+    busy(b, true);
+    try {
+      await rpc('request_shift_change', { p_date: r.work_date, p_kind: fd.get('kind'), p_colleague: fd.get('who'), p_reason: fd.get('reason') });
+      toast('Sent to your area manager.'); m.close(); done();
+    } catch (err) { toast((err as Error).message, 'bad'); busy(b, false); }
+  });
+}
 
 // ── My Attendance & Corrections ─────────────────────────────────────────
 const attendance: Page = {

@@ -20,9 +20,9 @@ export const dateRange = (a: string, b: string) =>
   a === b ? dayLabel(a, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
     : `${dayLabel(a, { day: 'numeric', month: 'short' })} – ${dayLabel(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
-export async function historyHtml(entity: 'leave' | 'claim', id: string) {
+export async function historyHtml(entity: 'leave' | 'claim' | 'shift_change' | 'move', id: string) {
   const rows = await rpc<Row[]>('request_history', { p_entity: entity, p_id: id });
-  const verb: Record<string, string> = { submitted: 'Sent', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled', skipped: 'Skipped', sent_back: 'Sent back to store', replaced: 'Replaced' };
+  const verb: Record<string, string> = { submitted: 'Sent', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled', skipped: 'Skipped', sent_back: 'Sent back to store', replaced: 'Replaced', accepted: 'Accepted by colleague', declined: 'Declined by colleague', created: 'Created' };
   return rows.length ? `<h4>History</h4><ol class="hist">${rows.map((h) => `<li><b>${esc(verb[h.action] ?? h.action)}</b>${h.step ? ` <span class="muted">(${esc(stepName(h.step))} step)</span>` : ''} · ${esc(h.actor_name)} · <span class="muted">${wibDateTime(h.at)}</span>${h.note ? `<div class="small">${esc(h.note)}</div>` : ''}</li>`).join('')}</ol>` : '';
 }
 

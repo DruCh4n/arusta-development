@@ -5,8 +5,9 @@ begin;
 
 -- ── wipe ────────────────────────────────────────────────────────────────
 delete from approval_log; delete from claims; delete from leave_requests;
+delete from shift_changes; delete from manpower_moves; delete from store_sales_hourly;
 delete from holidays where name like '%(demo)';
-delete from punches; delete from attendance_corrections; delete from clock_codes;
+delete from punches; delete from meetings; delete from attendance_corrections; delete from clock_codes;
 delete from schedule_weeks; delete from schedule_cells;
 delete from auth.users where email like '%@arusta.demo';
 update departments set leader_employee_id = null; delete from departments;
@@ -205,5 +206,55 @@ join claims c on c.title = v.title;
 insert into approval_log (entity, entity_id, at, actor, action)
 select 'claim', c.id, c.submitted_at, (select user_id from user_profiles u where u.email = e.email), 'submitted'
 from claims c join employees e on e.id = c.employee_id;
+
+-- ── Phase 3: sales by hour (made up), a temporary move, shift changes ──
+insert into store_sales_hourly (store_id, sale_date, hour, items, revenue)
+select s.id, d::date, c.h,
+  greatest(0, round(f.k * c.v * case when extract(isodow from d) >= 6 then 1.25 else 1 end * (0.85 + random() * 0.3)))::int, 0
+from stores s
+join (values ('SDR', 1.2), ('KMG', 1.0), ('BSD', 0.7)) f(code, k) on f.code = s.code
+cross join generate_series(wib_today() - 28, wib_today() - 1, interval '1 day') d
+cross join (values (7, 10), (8, 22), (9, 18), (10, 12), (11, 14), (12, 24), (13, 22), (14, 12), (15, 11),
+                   (16, 15), (17, 20), (18, 16), (19, 12), (20, 8), (21, 5)) c(h, v)
+where not (extract(isodow from d) >= 6 and c.h < 8);
+update store_sales_hourly set revenue = items * (26000 + (hour % 3) * 2000);
+
+-- Yoga (Kemang) is lent to Sudirman for Wednesday–Friday next week.
+insert into manpower_moves (employee_id, kind, from_store_id, to_store_id, start_date, end_date, note, created_by)
+select e.id, 'temporary', e.home_store_id, (select id from stores where code = 'SDR'),
+  week_of(wib_today()) + 9, week_of(wib_today()) + 11, 'Sudirman short-staffed during the bazaar',
+  (select user_id from user_profiles where email = 'rudi.am@arusta.demo')
+from employees e where e.email = 'yoga@arusta.demo';
+update schedule_cells c set store_id = m.to_store_id
+from manpower_moves m where m.employee_id = c.employee_id and c.work_date between m.start_date and m.end_date;
+
+create function pg_temp.as_user(p_email text) returns void language sql as $f$
+  select set_config('request.jwt.claims', json_build_object('sub', (select id from auth.users where email = p_email), 'role', 'authenticated')::text, true)
+$f$;
+do $$
+declare d date; c uuid; v_id uuid;
+begin
+  -- Rina asks to swap with Budi (waiting for the area manager).
+  perform pg_temp.as_user('rina@arusta.demo');
+  for d in select g::date from generate_series(wib_today() + 2, wib_today() + 10, interval '1 day') g loop
+    select x.employee_id into c from change_candidates(d) x join employees e on e.id = x.employee_id
+      where x.working and e.email = 'budi@arusta.demo';
+    if c is not null then perform request_shift_change(d, 'swap', c, 'Family event in the morning'); exit; end if;
+  end loop;
+  -- Sari asks Budi to cover; the area manager said yes, now it waits for Budi.
+  c := null;
+  perform pg_temp.as_user('sari@arusta.demo');
+  for d in select g::date from generate_series(wib_today() + 2, wib_today() + 12, interval '1 day') g loop
+    select x.employee_id into c from change_candidates(d) x join employees e on e.id = x.employee_id
+      where not x.working and e.email = 'budi@arusta.demo';
+    if c is not null then
+      v_id := request_shift_change(d, 'cover', c, 'Exam at campus');
+      perform pg_temp.as_user('rudi.am@arusta.demo');
+      perform decide_shift_change(v_id, true, null);
+      exit;
+    end if;
+  end loop;
+  perform set_config('request.jwt.claims', '', true);
+end $$;
 
 commit;
