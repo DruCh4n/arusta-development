@@ -17,8 +17,9 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 5 · Offline POS: service worker, IndexedDB outbox, sync every 15 s, temporary receipt numbers, price-change flags, online/offline badge | ✅ |
 | 6 · Attendance: selfie + GPS clock-in, rotating branch QR, weekly schedules, today's board, monthly recap + CSV, manual entries | ✅ |
 | 7 · Reports & dashboard: KPIs vs previous period, daily / branch / payment / hour charts, day × hour heatmap, best sellers, CSV | ✅ |
-| 8 · Sign-up, plans, trial, invoices, platform admin, support mode | next |
-| 9 · Optical · 10 · Demo, phone tunnel, docs | later |
+| 8 · Self sign-up, 14-day trial, plans + limits, invoices (bank transfer, admin confirms), platform admin, support mode | ✅ |
+| 9 · Optical module | next |
+| 10 · Demo, phone tunnel, docs | later |
 
 ## How it is put together
 
@@ -65,6 +66,20 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   Offline sales flagged `price_mismatch` are counted, with a link to review them. Managers see their branches only.
   Charts use vendored ECharts (`static/vendor/echarts.min.js`) through `static/js/charts.js`: data sits in
   `<script type="application/json">`, every chart has a hover tooltip, a table view and a CSV download (`/reports.csv`).
+- **Billing (`app/services/billing.py`, migration 0007).** No payment gateway. States: exempt · trial (14 days
+  from sign-up, Pro limits) · active (paid) · grace (14 days after a paid period ends, still selling, red banner) ·
+  expired (online sales and opening shifts blocked; offline sales already made still sync; the owner can log in
+  and pay). Plan limits (active branches / users) are checked when adding or switching one back on.
+  The owner makes an invoice (1, 3 or 12 months; 12 months cost 10), transfers, and clicks "I have paid"; the
+  platform admin confirms it, which extends `paid_until` from the later of now and the current end date.
+  **The database guards the money:** a trigger keeps billing columns (`plan_code`, `trial_ends_at`, `paid_until`,
+  `billing_exempt`, `status`) fixed for the app login, sets every invoice's number and amount itself, and refuses
+  "paid" or deletes; only SECURITY DEFINER `platform_*` functions that check a live platform-admin session can
+  confirm, reject, change plans, exempt/suspend a company or set the bank details. Everything is audited in the
+  company's own log.
+- **Support mode.** A platform admin can enter a company and see it as its owner (amber banner, exit button);
+  employee-only actions (POS, shifts, stock documents, attendance, claiming payment) are blocked. Entering and
+  leaving are audited.
 - **Printing.** `/sales/{id}/receipt` is a 58/80 mm print page; `static/js/escpos.js` sends ESC/POS bytes to a
   thermal printer over Web Bluetooth or Web Serial (Chrome/Edge).
 - **Time:** `app/clock.py` (`now_wib`, `today_wib`, `to_wib`). **Money:** integer Rupiah, `|rupiah` filter.

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("nav.invoices") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.invoices"), t("plat.invoices_sub")) %}{% endcall %}
+{% if invoices %}{% set show_company, back = True, "/platform/invoices" %}{% include "platform/_invoice_rows.html" %}
+{% else %}{{ empty_state("banknotes", t("bill.no_invoices")) }}{% endif %}
+{% endblock %}

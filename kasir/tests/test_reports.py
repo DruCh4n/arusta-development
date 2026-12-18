@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.actor import Actor, Forbidden, NotFound
 from app.clock import WIB, now_wib
 from app.services import branches, pos, reports, users
-from tests.conftest import login_email, login_pin
+from tests.conftest import login_email, login_pin, set_billing
 from tests.test_pos import _s, _sell, shop  # noqa: F401  (fixture)
 
 
@@ -160,6 +160,7 @@ def test_report_pages(client, sold, make_company):
 
 def test_report_pages_have_no_n_plus_1(client, shop):
     a, owner, cashier, ids = shop
+    set_billing(a["id"], billing_exempt=True)  # more branches than the trial allows
     login_email(client, a["email"], a["password"])
 
     def count(url):

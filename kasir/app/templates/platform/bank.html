@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("nav.bank") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.bank"), t("plat.bank_sub")) %}{% endcall %}
+<form method="post" class="card max-w-2xl space-y-5 p-6">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grid gap-5 sm:grid-cols-2">
+    {% for name, label, maxlen in (("bank_name", "bill.bank", 60), ("account_no", "bill.account_no", 40), ("account_holder", "bill.holder", 80)) %}
+    <div{% if name == "account_holder" %} class="sm:col-span-2"{% endif %}><label class="label" for="{{ name }}">{{ t(label) }}</label>
+      <input class="{{ cls(errors, name) }}{{ ' font-mono' if name == 'account_no' }}" id="{{ name }}" name="{{ name }}" maxlength="{{ maxlen }}" value="{{ values.get(name) or '' }}"{{ aria(errors, name) }}>{{ err(errors, name) }}</div>
+    {% endfor %}
+    <div class="sm:col-span-2"><label class="label" for="note">{{ t("plat.bank_note") }}</label>
+      <textarea class="{{ cls(errors, 'note') }}" id="note" name="note" rows="3" maxlength="300">{{ values.get('note') or '' }}</textarea>{{ err(errors, 'note') }}</div>
+  </div>
+  <div class="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
+    <p class="text-xs text-slate-500">{{ t("plat.bank_help") }}</p>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state, err with context %}
+{% from "billing/_chips.html" import sub_chip, inv_chip with context %}
+{% block title %}{{ t("nav.billing") }}<script>
+document.addEventListener('alpine:init', () => {
+  Alpine.data('billForm', () => {
+    const d = JSON.parse(document.getElementById('bill-data').textContent);
+    return {
+      plan: d.plan, months: d.months,
+      total() {
+        const i = d.codes.indexOf(this.plan);
+        const v = i < 0 ? 0 : d.prices[i] * (d.factor[this.months] || 0);
+        return 'Rp ' + new Intl.NumberFormat('id-ID').format(v);
+      },
+    };
+  });
+});
+</script>
+{% endblock %}
+{% block content %}
+{% call page_header(t("nav.billing"), t("bill.subtitle")) %}{% endcall %}
+
+<div class="grid gap-4 lg:grid-cols-3">
+  <section class="card p-6 lg:col-span-2">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <p class="text-sm font-medium text-slate-500">{{ t("bill.your_plan") }}</p>
+        <p class="mt-1 flex items-center gap-3 text-2xl font-bold text-slate-900">{{ current.name if current else sub.plan_code }} {{ sub_chip(sub.state) }}</p>
+      </div>
+      {% if sub.ends_at %}
+      <div class="text-right">
+        <p class="text-sm font-medium text-slate-500">{{ t("bill.trial_until" if sub.state == "trial" else "bill.paid_until") }}</p>
+        <p class="mt-1 font-semibold text-slate-900">{{ sub.ends_at|wib("%d %b %Y") }}</p>
+      </div>
+      {% endif %}
+    </div>
+    <p class="mt-4 text-sm text-slate-600">{{ t("bill.explain." ~ sub.state, days=sub.days_left) }}</p>
+  </section>
+  <section class="card p-6">
+    <p class="text-sm font-medium text-slate-500">{{ t("bill.usage") }}</p>
+    {% for label, used, max in ((t("nav.branches"), usage.branches, usage.max_branches), (t("nav.users"), usage.users, usage.max_users)) %}
+    <div class="mt-4">
+      <div class="flex justify-between text-sm"><span class="text-slate-700">{{ label }}</span>
+        <span class="tabular-nums font-semibold {{ 'text-rose-700' if max and used >= max else 'text-slate-900' }}">{{ used }} / {{ max if max else "∞" }}</span></div>
+      {% if max %}<div class="mt-1.5 h-2 rounded-full bg-slate-100" role="presentation"><div class="h-2 rounded-full {{ 'bg-rose-500' if used >= max else 'bg-brand-500' }}" style="width: {{ [100, (used * 100 / max)|round|int]|min }}%"></div></div>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+</div>
+
+{% if sub.state != "exempt" %}
+<script type="application/json" id="bill-data">{{ {"plan": values.get("plan_code") or "pro", "months": (values.get("months") or "1")|string,
+  "prices": plans|map(attribute="price_month")|list, "codes": plans|map(attribute="code")|list, "factor": factor, "lang": lang}|tojson }}</script>
+<form method="post" action="/billing/invoices" class="mt-8" x-data="billForm">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <h2 class="text-lg font-semibold text-slate-900">{{ t("bill.choose_plan") }}</h2>
+  {{ err(errors, "plan_code") }}
+  <div class="mt-4 grid gap-4 md:grid-cols-3" role="radiogroup" aria-label="{{ t('bill.choose_plan') }}">
+    {% for p in plans %}
+    <label class="card relative cursor-pointer p-5 transition" :class="plan === '{{ p.code }}' ? 'ring-2 ring-brand-500' : 'hover:ring-brand-300'">
+      <input type="radio" name="plan_code" value="{{ p.code }}" class="sr-only" x-model="plan">
+      <div class="flex items-center justify-between"><p class="font-semibold text-slate-900">{{ p.name }}</p>
+        {% if p.code == sub.plan_code and sub.state != "trial" %}<span class="chip-violet">{{ t("bill.current") }}</span>{% endif %}</div>
+      <p class="mt-2"><span class="text-2xl font-bold text-slate-900">{{ p.price_month|rupiah }}</span><span class="text-sm text-slate-500"> / {{ t("bill.month") }}</span></p>
+      <ul class="mt-4 space-y-2 text-sm text-slate-600">
+        <li class="flex items-center gap-2">{{ icon("building-storefront", "h-4 w-4 text-brand-600") }}{{ t("bill.max_branches", n=p.max_branches) }}</li>
+        <li class="flex items-center gap-2">{{ icon("users", "h-4 w-4 text-brand-600") }}{{ t("bill.max_users", n=p.max_users) }}</li>
+      </ul>
+      {% if usage.branches > p.max_branches or usage.users > p.max_users %}<p class="mt-3 text-xs text-amber-800">{{ t("bill.over_limit") }}</p>{% endif %}
+    </label>
+    {% endfor %}
+  </div>
+  <div class="card mt-4 flex flex-wrap items-end justify-between gap-4 p-5">
+    <fieldset>
+      <legend class="label">{{ t("bill.period") }}</legend>
+      <div class="mt-1 flex flex-wrap gap-2">
+        {% for m in months %}
+        <label class="cursor-pointer rounded-full px-4 py-2 text-sm font-medium ring-1 transition" :class="months === '{{ m }}' ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-700 ring-slate-200 hover:ring-brand-300'">
+          <input type="radio" name="months" value="{{ m }}" class="sr-only" x-model="months">{{ t("bill.months", n=m) }}{% if factor[m] < m %} · {{ t("bill.free_months", n=m - factor[m]) }}{% endif %}</label>
+        {% endfor %}
+      </div>
+      {{ err(errors, "months") }}
+    </fieldset>
+    <div class="text-right">
+      <p class="text-sm text-slate-500">{{ t("bill.total") }}</p>
+      <p class="text-2xl font-bold tabular-nums text-slate-900" x-text="total()"></p>
+    </div>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("document-text") }}{{ t("bill.make_invoice") }}</button>
+  </div>
+</form>
+{% endif %}
+
+<section class="mt-8">
+  <h2 class="text-lg font-semibold text-slate-900">{{ t("bill.invoices") }}</h2>
+  {% if invoices %}
+  <div class="card mt-4 overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+    <table class="table-stack">
+      <thead><tr><th>{{ t("bill.number") }}</th><th>{{ t("bill.plan") }}</th><th>{{ t("bill.period") }}</th><th class="text-right">{{ t("bill.amount") }}</th><th>{{ t("bill.status") }}</th><th>{{ t("bill.made") }}</th></tr></thead>
+      <tbody>
+      {% for i in invoices %}
+        <tr>
+          <td data-label="{{ t('bill.number') }}"><a href="/billing/invoices/{{ i.id }}" class="font-mono font-semibold text-brand-700 hover:underline">{{ i.number }}</a></td>
+          <td data-label="{{ t('bill.plan') }}">{{ (plans|selectattr("code", "equalto", i.plan_code)|first).name }}</td>
+          <td data-label="{{ t('bill.period') }}">{{ t("bill.months", n=i.months) }}{% if i.period_end %} <span class="text-xs text-slate-500">({{ i.period_start|wib("%d %b %Y") }} – {{ i.period_end|wib("%d %b %Y") }})</span>{% endif %}</td>
+          <td data-label="{{ t('bill.amount') }}" class="text-right tabular-nums">{{ i.amount|rupiah }}</td>
+          <td data-label="{{ t('bill.status') }}">{{ inv_chip(i.status) }}</td>
+          <td data-label="{{ t('bill.made') }}" class="whitespace-nowrap text-slate-600">{{ i.created_at|wib("%d %b %Y") }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="mt-4">{{ empty_state("document-text", t("bill.no_invoices")) }}</div>{% endif %}
+</section>
+<script>
+document.addEventListener('alpine:init', () => {
+  Alpine.data('billForm', () => {
+    const d = JSON.parse(document.getElementById('bill-data').textContent);
+    return {
+      plan: d.plan, months: d.months,
+      total() {
+        const i = d.codes.indexOf(this.plan);
+        const v = i < 0 ? 0 : d.prices[i] * (d.factor[this.months] || 0);
+        return 'Rp ' + new Intl.NumberFormat('id-ID').format(v);
+      },
+    };
+  });
+});
+</script>
+{% endblock %}

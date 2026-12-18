@@ -29,6 +29,11 @@ class Company(Base):
     billing_exempt: Mapped[bool] = mapped_column(default=False)
     qris_version: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    # Billing: set by the database / platform-admin functions only (a trigger keeps them fixed for the app login).
+    plan_code: Mapped[str] = mapped_column(server_default="pro")
+    trial_ends_at: Mapped[datetime] = mapped_column(server_default=text("now() + interval '14 days'"))
+    paid_until: Mapped[datetime | None] = mapped_column()
+    suspended_at: Mapped[datetime | None] = mapped_column()
 
 
 class Branch(Base):
@@ -354,3 +359,45 @@ class AttendanceLog(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class Plan(Base):
+    __tablename__ = "plans"
+    code: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    price_month: Mapped[int] = mapped_column(BigInteger)
+    max_branches: Mapped[int]
+    max_users: Mapped[int]
+    sort: Mapped[int] = mapped_column(default=0)
+
+
+class PlatformSettings(Base):
+    __tablename__ = "platform_settings"
+    id: Mapped[bool] = mapped_column(primary_key=True, default=True)
+    bank_name: Mapped[str] = mapped_column(default="")
+    account_no: Mapped[str] = mapped_column(default="")
+    account_holder: Mapped[str] = mapped_column(default="")
+    note: Mapped[str] = mapped_column(default="")
+    updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class Invoice(Base):
+    """Number, amount and status rules are enforced by a trigger; only the platform admin confirms payment."""
+    __tablename__ = "invoices"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    number: Mapped[str] = mapped_column(default="")
+    plan_code: Mapped[str]
+    months: Mapped[int]
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(default="open")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    claimed_at: Mapped[datetime | None] = mapped_column()
+    claimed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    claim_reference: Mapped[str] = mapped_column(default="")
+    paid_at: Mapped[datetime | None] = mapped_column()
+    confirmed_by_admin: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    period_start: Mapped[datetime | None] = mapped_column()
+    period_end: Mapped[datetime | None] = mapped_column()
+    cancelled_at: Mapped[datetime | None] = mapped_column()

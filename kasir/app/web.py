@@ -210,6 +210,10 @@ def ensure_csrf_cookie(request: Request) -> str:
 def render(ctx: Ctx, name: str, status_code: int = 200, **data) -> HTMLResponse:
     data.update(ctx=ctx, request=ctx.request, actor=ctx.actor, company=ctx.company, lang=ctx.lang,
                 csrf_token=ctx.csrf_token, flash=ctx.flash, t=ctx.t)
+    if ctx.company is not None and "sub" not in data:
+        from .services.billing import subscription
+
+        data["sub"] = subscription(ctx.company)
     resp = templates.TemplateResponse(ctx.request, name, data, status_code=status_code)
     if ctx.flash:
         resp.delete_cookie(FLASH_COOKIE, path="/")

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls with context %}
+{% block title %}{{ t("nav.plans") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.plans"), t("plat.plans_sub")) %}{% endcall %}
+<div class="grid gap-4 md:grid-cols-3">
+  {% for p in plans %}
+  {% set e = errors if failed == p.code else {} %}{% set v = values if failed == p.code else {} %}
+  <form method="post" action="/platform/plans/{{ p.code }}" class="card space-y-4 p-5">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="font-mono text-xs uppercase text-slate-500">{{ p.code }}</p>
+    <div><label class="label" for="name-{{ p.code }}">{{ t("plat.plan_name") }}</label>
+      <input class="{{ cls(e, 'name') }}" id="name-{{ p.code }}" name="name" value="{{ v.get('name', p.name) }}" maxlength="30">{{ err(e, 'name') }}</div>
+    <div><label class="label" for="price-{{ p.code }}">{{ t("plat.price_month") }}</label>
+      <input class="{{ cls(e, 'price_month') }} text-right tabular-nums" id="price-{{ p.code }}" name="price_month" inputmode="numeric" value="{{ v.get('price_month', p.price_month|dots) }}">{{ err(e, 'price_month') }}</div>
+    <div class="grid grid-cols-2 gap-3">
+      <div><label class="label" for="b-{{ p.code }}">{{ t("nav.branches") }}</label>
+        <input class="{{ cls(e, 'max_branches') }}" id="b-{{ p.code }}" name="max_branches" inputmode="numeric" value="{{ v.get('max_branches', p.max_branches) }}">{{ err(e, 'max_branches') }}</div>
+      <div><label class="label" for="u-{{ p.code }}">{{ t("nav.users") }}</label>
+        <input class="{{ cls(e, 'max_users') }}" id="u-{{ p.code }}" name="max_users" inputmode="numeric" value="{{ v.get('max_users', p.max_users) }}">{{ err(e, 'max_users') }}</div>
+    </div>
+    <button class="btn-primary w-full" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </form>
+  {% endfor %}
+</div>
+<p class="mt-3 text-xs text-slate-500">{{ t("plat.plans_help") }}</p>
+{% endblock %}

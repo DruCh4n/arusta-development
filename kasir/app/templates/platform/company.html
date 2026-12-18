@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% from "billing/_chips.html" import sub_chip with context %}
+{% block title %}{{ c.name }}{% endblock %}
+{% block content %}
+{% call page_header(c.name, c.code ~ " · " ~ t("biz." ~ c.business_type)) %}
+  <a href="/platform" class="btn-secondary">{{ t("common.back") }}</a>
+  <form method="post" action="/platform/companies/{{ c.id }}/support" data-confirm="{{ t('support.enter_confirm', company=c.name) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn-primary">{{ icon("lifebuoy") }}{{ t("support.enter") }}</button></form>
+{% endcall %}
+<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  {% for label, value in ((t("plat.today"), c.sales_today|rupiah), (t("plat.d30"), c.sales_30d|rupiah),
+                          (t("plat.last_sale"), c.last_sale_at|wib("%d %b %H:%M") if c.last_sale_at else "—"),
+                          (t("platform.counts"), c.branches ~ " / " ~ c.users)) %}
+  <div class="card p-5"><p class="text-sm font-medium text-slate-500">{{ label }}</p><p class="mt-2 text-2xl font-bold tabular-nums text-slate-900">{{ value }}</p></div>
+  {% endfor %}
+</div>
+
+<form method="post" action="/platform/companies/{{ c.id }}" class="card mt-6 space-y-5 p-6">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 class="font-semibold text-slate-900">{{ t("plat.subscription") }}</h2>
+    <p class="flex items-center gap-2 text-sm">{{ sub_chip(c.sub.state) }}
+      {% if c.sub.ends_at %}<span class="text-slate-600">{{ t("bill.trial_until" if c.sub.state == "trial" else "bill.paid_until") }} {{ c.sub.ends_at|wib("%d %b %Y") }}</span>{% endif %}</p>
+  </div>
+  <div class="grid gap-5 sm:grid-cols-3">
+    <div><label class="label" for="plan_code">{{ t("bill.plan") }}</label>
+      <select class="input" id="plan_code" name="plan_code">
+        {% for p in plans %}<option value="{{ p.code }}" {{ "selected" if p.code == c.plan_code }}>{{ p.name }} · {{ p.price_month|rupiah }}</option>{% endfor %}
+      </select></div>
+    <label class="flex items-center gap-3 self-end rounded-xl p-2 ring-1 ring-slate-200">
+      <input type="checkbox" name="billing_exempt" value="1" class="h-5 w-5 rounded text-brand-600" {{ "checked" if c.billing_exempt }}>
+      <span class="text-sm"><span class="font-medium text-slate-900">{{ t("plat.exempt") }}</span><span class="block text-xs text-slate-500">{{ t("plat.exempt_help") }}</span></span></label>
+    <label class="flex items-center gap-3 self-end rounded-xl p-2 ring-1 ring-slate-200">
+      <input type="checkbox" name="suspended" value="1" class="h-5 w-5 rounded text-rose-600" {{ "checked" if c.status == "suspended" }}>
+      <span class="text-sm"><span class="font-medium text-slate-900">{{ t("plat.suspend") }}</span><span class="block text-xs text-slate-500">{{ t("plat.suspend_help") }}</span></span></label>
+  </div>
+  <div class="flex justify-end border-t border-slate-100 pt-5"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button></div>
+</form>
+
+<section class="mt-6">
+  <h2 class="mb-3 font-semibold text-slate-900">{{ t("bill.invoices") }}</h2>
+  {% if invoices %}{% set show_company, back = False, "/platform/companies/" ~ c.id %}{% include "platform/_invoice_rows.html" %}
+  {% else %}{{ empty_state("document-text", t("bill.no_invoices")) }}{% endif %}
+</section>
+{% endblock %}

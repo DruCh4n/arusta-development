@@ -26,6 +26,10 @@
     <h2 class="font-semibold text-slate-900">{{ t("dash.trend") }}</h2>
     <a href="/reports?preset=30d" class="text-sm font-medium text-brand-700 hover:underline">{{ t("nav.reports") }} →</a>
   </div>
+  {% if trend_spec["counts"]|sum == 0 %}
+  <p class="mt-4 rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">{{ t("rep.empty") }}
+    <a href="/pos" class="font-semibold text-brand-700 hover:underline">{{ t("nav.pos") }} →</a></p>
+  {% else %}
   <script type="application/json" id="chart-trend">{{ trend_spec|tojson }}</script>
   <div data-chart="chart-trend" class="mt-3 h-64 w-full" role="img" aria-label="{{ t('dash.trend') }}"></div>
   <details class="mt-3 text-sm">
@@ -35,6 +39,7 @@
       <tbody class="divide-y divide-slate-100">{% for d, s, n in sales.trend|reverse %}<tr><td class="py-1">{{ trend_spec.labels[loop.revindex0] }}</td><td class="py-1 text-right tabular-nums">{{ s|rupiah }}</td><td class="py-1 text-right tabular-nums">{{ n }}</td></tr>{% endfor %}</tbody>
     </table></div>
   </details>
+  {% endif %}
 </section>
 {% endif %}
 <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

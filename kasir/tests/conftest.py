@@ -104,5 +104,15 @@ def login_pin(client: TestClient, code: str, username: str, pin: str):
     return post(client, "/login/pin", {"company_code": code, "username": username, "pin": pin, "next": "/"})
 
 
+def set_billing(cid, **cols) -> None:
+    """Change billing columns as the table owner (the app login cannot), e.g. set_billing(cid, billing_exempt=True)."""
+    eng = create_engine(settings.owner_database_url, poolclass=NullPool)
+    with eng.begin() as c:
+        for k, v in cols.items():
+            assert k in ("billing_exempt", "paid_until", "trial_ends_at", "plan_code", "status")
+            c.execute(text(f"update companies set {k} = :v where id = :i"), {"v": v, "i": cid})
+    eng.dispose()
+
+
 def ids_in(html: str) -> set[str]:
     return set(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", html))

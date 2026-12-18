@@ -114,6 +114,10 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
         return existing, False
 
     offline = payload.get("offline") is True
+    if not offline:  # an expired subscription stops new sales; sales already made offline are still accepted
+        from .billing import require_can_sell
+
+        require_can_sell(db, actor)
     if offline:
         shift = db.get(Shift, _uuid_or_none(payload.get("shift_id")))
         if shift is None or shift.user_id != actor.id:

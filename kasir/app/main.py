@@ -108,7 +108,9 @@ def healthz():
     return JSONResponse({"ok": True})
 
 
-from .routes import account, attendance, branches, catalog, dashboard, platform, pos, pwa, reports, stock, users  # noqa: E402
+from .routes import (account, attendance, billing, branches, catalog, dashboard, platform, pos, pwa, reports,  # noqa: E402
+                     signup, stock, users)
 
-for r in (account.router, dashboard.router, branches.router, users.router, catalog.router, pos.router, stock.router, platform.router, pwa.router, attendance.router, reports.router):
+for r in (account.router, dashboard.router, branches.router, users.router, catalog.router, pos.router, stock.router, platform.router, pwa.router, attendance.router, reports.router,
+          billing.router, signup.router):
     app.include_router(r)

@@ -68,7 +68,8 @@
         </form>
       </div>
 
-      <p class="mt-8 text-center text-sm text-slate-500">
+      <p class="mt-6 text-center text-sm text-slate-600">{{ t("signup.no_account") }} <a href="/signup" class="font-semibold text-brand-700 hover:underline">{{ t("signup.cta") }}</a></p>
+      <p class="mt-4 text-center text-sm text-slate-500">
         <a href="/lang/id" class="font-medium {{ 'text-brand-700' if lang == 'id' else 'hover:text-slate-700' }}">Bahasa Indonesia</a> ·
         <a href="/lang/en" class="font-medium {{ 'text-brand-700' if lang == 'en' else 'hover:text-slate-700' }}">English</a>
       </p>

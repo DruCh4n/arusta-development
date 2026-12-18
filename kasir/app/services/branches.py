@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..actor import Actor, Invalid, NotFound
 from ..models import Branch
-from . import audit
+from . import audit, billing
 from .common import flush_unique
 
 FIELDS = ("name", "code", "address", "lat", "lng", "radius_m", "active")
@@ -69,7 +69,10 @@ def _clean(data: dict) -> dict:
 
 def create(db: Session, actor: Actor, data: dict) -> Branch:
     actor.require("owner")
-    b = Branch(company_id=actor.company_id, **_clean(data))
+    cleaned = _clean(data)
+    if cleaned["active"]:
+        billing.check_limit(db, actor, "branches")
+    b = Branch(company_id=actor.company_id, **cleaned)
     flush_unique(db, b, {"code": "err.branch_code_taken"})
     audit.record(db, actor, "create", "branch", b.id, after=audit.snapshot(b, FIELDS))
     return b
@@ -79,7 +82,10 @@ def update(db: Session, actor: Actor, branch_id: uuid.UUID, data: dict) -> Branc
     actor.require("owner")
     b = get(db, actor, branch_id)
     before = audit.snapshot(b, FIELDS)
-    for k, v in _clean(data).items():
+    cleaned = _clean(data)
+    if cleaned["active"] and not b.active:
+        billing.check_limit(db, actor, "branches")
+    for k, v in cleaned.items():
         setattr(b, k, v)
     flush_unique(db, None, {"code": "err.branch_code_taken"})
     after = audit.snapshot(b, FIELDS)

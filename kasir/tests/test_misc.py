@@ -10,7 +10,7 @@ from app.clock import WIB, now_wib, to_wib, today_wib
 from app.db import SessionLocal, set_company
 from app.services import users
 from app.web import rupiah
-from tests.conftest import login_email
+from tests.conftest import login_email, set_billing
 from tests.test_auth import _owner_actor
 
 APP = Path(__file__).resolve().parent.parent / "app"
@@ -63,6 +63,7 @@ def test_no_tojson_in_double_quoted_attributes():
 
 def test_users_page_has_no_n_plus_1(client, make_company):
     a = make_company()
+    set_billing(a["id"], billing_exempt=True)  # more users than the trial allows
     owner = _owner_actor(a["id"])
     login_email(client, a["email"], a["password"])
 

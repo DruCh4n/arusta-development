@@ -1,0 +1,6 @@
+{% macro sub_chip(state) -%}
+<span class="{{ {'exempt': 'chip-sky', 'trial': 'chip-violet', 'active': 'chip-emerald', 'grace': 'chip-amber', 'expired': 'chip-rose'}[state] }}">{{ t("bill.state." ~ state) }}</span>
+{%- endmacro %}
+{% macro inv_chip(status) -%}
+<span class="{{ {'open': 'chip-slate', 'claimed': 'chip-amber', 'paid': 'chip-emerald', 'cancelled': 'chip-rose'}[status] }}">{{ t("bill.inv." ~ status) }}</span>
+{%- endmacro %}

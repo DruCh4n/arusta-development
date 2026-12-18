@@ -7,6 +7,8 @@
 {% endcall %}
 {% if blocked %}
   {{ empty_state("lifebuoy", t("err.support_mode_blocked")) }}
+{% elif sub and not sub.can_sell %}
+  {{ empty_state("lock-closed", t("err.billing_expired"), "/billing" if actor.has("owner") else None, t("bill.pay_now")) }}
 {% elif not branches %}
   {{ empty_state("building-storefront", t("menu.no_branch")) }}
 {% else %}

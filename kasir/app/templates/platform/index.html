@@ -1,28 +1,43 @@
 {% extends "base.html" %}
 {% from "macros.html" import page_header, empty_state with context %}
+{% from "billing/_chips.html" import sub_chip with context %}
 {% block title %}{{ t("platform.title") }}{% endblock %}
 {% block content %}
 {% call page_header(t("platform.title")) %}
   <a href="/platform/companies/new" class="btn-primary">{{ icon("plus") }}{{ t("platform.new") }}</a>
 {% endcall %}
+{% if claims %}
+<a href="/platform/invoices" class="mb-4 flex items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200 hover:ring-amber-300">
+  {{ icon("banknotes", "h-5 w-5 shrink-0 text-amber-600") }}<span>{{ t("plat.claims_waiting", n=claims) }}</span></a>
+{% endif %}
+<div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="{{ t('bill.status') }}">
+  {% for st in ("", "trial", "active", "grace", "expired", "exempt") %}
+  <a href="/platform{{ '?status=' ~ st if st }}" class="rounded-full px-3.5 py-2 text-sm font-medium ring-1 transition {{ 'bg-brand-600 text-white ring-brand-600' if status == st else 'bg-white text-slate-700 ring-slate-200 hover:ring-brand-300' }}">
+    {{ t("bill.state." ~ st) if st else t("plat.all") }}{% if st %} <span class="tabular-nums opacity-70">{{ counts.get(st, 0) }}</span>{% endif %}</a>
+  {% endfor %}
+</div>
 {% if companies %}
 <div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
   <table class="table-stack">
-    <thead><tr><th>{{ t("platform.company_name") }}</th><th>{{ t("platform.company_code") }}</th><th>{{ t("platform.business_type") }}</th><th>{{ t("platform.counts") }}</th><th>{{ t("platform.created") }}</th><th></th></tr></thead>
+    <thead><tr><th>{{ t("platform.company_name") }}</th><th>{{ t("bill.plan") }}</th><th class="text-right">{{ t("plat.today") }}</th><th class="text-right">{{ t("plat.d30") }}</th><th>{{ t("plat.last_sale") }}</th><th>{{ t("platform.counts") }}</th></tr></thead>
     <tbody>
     {% for c in companies %}
       <tr>
-        <td data-label="{{ t('platform.company_name') }}" class="font-semibold text-slate-900">{{ c.name }}</td>
-        <td data-label="{{ t('platform.company_code') }}" class="font-mono">{{ c.code }}</td>
-        <td data-label="{{ t('platform.business_type') }}">{{ t("biz." ~ c.business_type) }}</td>
-        <td data-label="{{ t('platform.counts') }}">{{ c.branches }} / {{ c.users }}</td>
-        <td data-label="{{ t('platform.created') }}" class="whitespace-nowrap text-slate-600">{{ c.created_at|wib("%d %b %Y") }}</td>
-        <td><span class="{{ 'chip-emerald' if c.status == 'active' else 'chip-rose' }}">{{ t("status." ~ c.status) }}</span></td>
+        <td data-label="{{ t('platform.company_name') }}"><a href="/platform/companies/{{ c.id }}" class="font-semibold text-brand-700 hover:underline">{{ c.name }}</a>
+          <span class="block font-mono text-xs text-slate-500">{{ c.code }} · {{ t("biz." ~ c.business_type) }}</span></td>
+        <td data-label="{{ t('bill.plan') }}"><span class="flex flex-wrap items-center gap-1.5">{{ c.plan_code|capitalize }} {{ sub_chip(c.sub.state) }}
+          {% if c.status == "suspended" %}<span class="chip-rose">{{ t("status.suspended") }}</span>{% endif %}
+          {% if c.claims %}<span class="chip-amber">{{ t("plat.claims", n=c.claims) }}</span>{% endif %}</span></td>
+        <td data-label="{{ t('plat.today') }}" class="whitespace-nowrap text-right tabular-nums">{{ c.sales_today|rupiah }}</td>
+        <td data-label="{{ t('plat.d30') }}" class="whitespace-nowrap text-right tabular-nums">{{ c.sales_30d|rupiah }}</td>
+        <td data-label="{{ t('plat.last_sale') }}" class="whitespace-nowrap text-slate-600">{{ c.last_sale_at|wib("%d %b %H:%M") if c.last_sale_at else "—" }}</td>
+        <td data-label="{{ t('platform.counts') }}" class="tabular-nums">{{ c.branches }} / {{ c.users }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
 </div>
+<p class="mt-2 text-xs text-slate-500">{{ t("plat.counts_help") }}</p>
 {% else %}
 {{ empty_state("building-office-2", t("platform.empty"), "/platform/companies/new", t("platform.new")) }}
 {% endif %}

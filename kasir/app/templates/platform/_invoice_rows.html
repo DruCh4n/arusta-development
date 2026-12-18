@@ -1,0 +1,32 @@
+{% from "billing/_chips.html" import inv_chip with context %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("bill.number") }}</th>{% if show_company %}<th>{{ t("platform.company_name") }}</th>{% endif %}<th>{{ t("bill.plan") }}</th><th class="text-right">{{ t("bill.amount") }}</th><th>{{ t("bill.status") }}</th><th></th></tr></thead>
+    <tbody>
+    {% for i in invoices %}
+      <tr>
+        <td data-label="{{ t('bill.number') }}"><span class="font-mono font-semibold text-slate-900">{{ i.number }}</span>
+          <span class="block text-xs text-slate-500">{{ i.created_at|wib("%d %b %Y") }}</span></td>
+        {% if show_company %}<td data-label="{{ t('platform.company_name') }}"><a href="/platform/companies/{{ i.company_id }}" class="font-medium text-brand-700 hover:underline">{{ i.company_name }}</a></td>{% endif %}
+        <td data-label="{{ t('bill.plan') }}">{{ i.plan_code|capitalize }} · {{ t("bill.months", n=i.months) }}</td>
+        <td data-label="{{ t('bill.amount') }}" class="text-right tabular-nums">{{ i.amount|rupiah }}</td>
+        <td data-label="{{ t('bill.status') }}">{{ inv_chip(i.status) }}
+          {% if i.status == "claimed" %}<span class="block text-xs text-slate-500">{{ i.claimed_at|wib }}{% if i.claim_reference %} · {{ i.claim_reference }}{% endif %}</span>{% endif %}
+          {% if i.status == "paid" %}<span class="block text-xs text-slate-500">→ {{ i.period_end|wib("%d %b %Y") }}</span>{% endif %}</td>
+        <td class="whitespace-nowrap text-right">
+          {% if i.status in ("open", "claimed") %}
+          <form method="post" action="/platform/invoices/{{ i.id }}/confirm" class="inline" data-confirm="{{ t('plat.confirm_confirm', number=i.number, amount=i.amount|rupiah) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+            <button class="btn-primary px-3 py-1.5 text-sm">{{ t("plat.confirm") }}</button></form>
+          {% endif %}
+          {% if i.status == "claimed" %}
+          <form method="post" action="/platform/invoices/{{ i.id }}/reject" class="inline" data-confirm="{{ t('plat.reject_confirm') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+            <button class="btn-ghost px-3 py-1.5 text-sm text-rose-700">{{ t("plat.reject") }}</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..actor import MANAGEABLE, ROLES, Actor, Forbidden, Invalid, NotFound
 from ..models import Branch, User, UserBranch
 from ..security import hash_secret
-from . import audit
+from . import audit, billing
 from .common import flush_unique
 
 FIELDS = ("name", "role", "email", "username", "active", "lang")
@@ -117,6 +117,8 @@ DUP = {"email": "err.email_taken", "username": "err.username_taken"}
 def create(db: Session, actor: Actor, data: dict) -> User:
     actor.require("owner", "manager")
     c = _clean(db, actor, data, None)
+    if c["active"]:
+        billing.check_limit(db, actor, "users")
     u = User(company_id=actor.company_id, branch_links=[])
     _apply(u, c)
     flush_unique(db, u, DUP)
@@ -137,6 +139,8 @@ def update(db: Session, actor: Actor, user_id: uuid.UUID, data: dict) -> User:
         others = db.scalars(select(User.id).where(User.role == "owner", User.active, User.id != u.id)).first()
         if not others:
             raise Invalid({"role": "err.last_owner"})
+    if c["active"] and not u.active:
+        billing.check_limit(db, actor, "users")
     _apply(u, c)
     flush_unique(db, None, DUP)
     after = _snap(u)

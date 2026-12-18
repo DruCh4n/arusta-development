@@ -24,6 +24,9 @@ def current(db: Session, actor: Actor) -> Shift | None:
 def open_shift(db: Session, actor: Actor, data: dict) -> Shift:
     actor.require(*SELLERS)
     actor.require_employee()
+    from .billing import require_can_sell
+
+    require_can_sell(db, actor)
     errors: dict[str, str] = {}
     try:
         branch_id = uuid.UUID(str(data.get("branch_id") or ""))

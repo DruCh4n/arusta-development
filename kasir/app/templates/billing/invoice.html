@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% from "billing/_chips.html" import inv_chip with context %}
+{% block title %}{{ inv.number }}{% endblock %}
+{% block content %}
+{% call page_header(t("bill.invoice") ~ " " ~ inv.number) %}
+  <a href="/billing" class="btn-secondary">{{ t("common.back") }}</a>
+  <button type="button" class="btn-secondary" onclick="window.print()">{{ icon("printer") }}{{ t("bill.print") }}</button>
+{% endcall %}
+<div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
+  <section class="card p-6 print:shadow-none print:ring-0">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p class="text-sm text-slate-500">{{ t("bill.billed_to") }}</p>
+        <p class="font-semibold text-slate-900">{{ company.name }}</p>
+        <p class="font-mono text-sm text-slate-500">{{ company.code }}</p>
+      </div>
+      <div class="text-right">
+        {{ inv_chip(inv.status) }}
+        <p class="mt-2 text-sm text-slate-500">{{ t("bill.made") }}: {{ inv.created_at|wib("%d %b %Y") }}</p>
+      </div>
+    </div>
+    <table class="mt-6 w-full text-sm">
+      <thead><tr class="border-b border-slate-200 text-left text-slate-500"><th class="py-2 font-medium">{{ t("bill.item") }}</th><th class="py-2 text-right font-medium">{{ t("bill.amount") }}</th></tr></thead>
+      <tbody>
+        <tr class="border-b border-slate-100">
+          <td class="py-3"><p class="font-medium text-slate-900">{{ t("bill.line", plan=plan.name, n=inv.months) }}</p>
+            <p class="text-xs text-slate-500">{{ plan.price_month|rupiah }} × {{ inv.months }} {{ t("bill.month") }}{% if inv.months == 12 %} · {{ t("bill.free_months", n=2) }}{% endif %}</p></td>
+          <td class="py-3 text-right tabular-nums">{{ inv.amount|rupiah }}</td>
+        </tr>
+      </tbody>
+      <tfoot><tr><td class="pt-4 font-semibold text-slate-900">{{ t("bill.total") }}</td><td class="pt-4 text-right text-xl font-bold tabular-nums text-slate-900">{{ inv.amount|rupiah }}</td></tr></tfoot>
+    </table>
+    {% if inv.status == "paid" %}
+    <p class="mt-6 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{{ t("bill.paid_note", start=inv.period_start|wib("%d %b %Y"), end=inv.period_end|wib("%d %b %Y")) }}</p>
+    {% elif inv.status == "claimed" %}
+    <p class="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{{ t("bill.claimed_note", when=inv.claimed_at|wib) }}{% if inv.claim_reference %} · {{ t("bill.reference") }}: {{ inv.claim_reference }}{% endif %}</p>
+    {% elif inv.status == "cancelled" %}
+    <p class="mt-6 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700">{{ t("bill.cancelled_note") }}</p>
+    {% endif %}
+  </section>
+
+  <aside class="space-y-4 print:hidden">
+    {% if inv.status in ("open", "claimed") %}
+    <section class="card p-5">
+      <h2 class="font-semibold text-slate-900">{{ t("bill.how_to_pay") }}</h2>
+      {% if bank.account_no %}
+      <dl class="mt-3 space-y-2 text-sm">
+        <div><dt class="text-slate-500">{{ t("bill.bank") }}</dt><dd class="font-medium text-slate-900">{{ bank.bank_name }}</dd></div>
+        <div><dt class="text-slate-500">{{ t("bill.account_no") }}</dt><dd class="flex items-center gap-2 font-mono text-lg font-semibold text-slate-900" x-data="{ copied: false }">
+          <span>{{ bank.account_no }}</span>
+          <button type="button" class="btn-ghost px-2 text-xs" data-copy="{{ bank.account_no }}" @click="navigator.clipboard.writeText($el.dataset.copy); copied = true; setTimeout(() => copied = false, 1500)"
+                  aria-label="{{ t('bill.copy') }}">{{ icon("clipboard-document", "h-4 w-4") }}<span x-show="copied" x-cloak>✓</span></button></dd></div>
+        <div><dt class="text-slate-500">{{ t("bill.holder") }}</dt><dd class="font-medium text-slate-900">{{ bank.account_holder }}</dd></div>
+        <div><dt class="text-slate-500">{{ t("bill.amount") }}</dt><dd class="font-semibold text-slate-900">{{ inv.amount|rupiah }}</dd></div>
+        <div><dt class="text-slate-500">{{ t("bill.transfer_note") }}</dt><dd class="font-mono font-medium text-slate-900">{{ inv.number }}</dd></div>
+      </dl>
+      {% if bank.note %}<p class="mt-3 text-xs text-slate-500">{{ bank.note }}</p>{% endif %}
+      {% else %}
+      <p class="mt-3 text-sm text-slate-600">{{ t("bill.no_bank") }}</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if inv.status == "open" %}
+    <form method="post" action="/billing/invoices/{{ inv.id }}/claim" class="card space-y-3 p-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h2 class="font-semibold text-slate-900">{{ t("bill.after_transfer") }}</h2>
+      <div><label class="label" for="reference">{{ t("bill.reference_label") }}</label>
+        <input class="{{ cls(errors, 'reference') }}" id="reference" name="reference" maxlength="80" placeholder="{{ t('bill.reference_ph') }}"{{ aria(errors, 'reference') }}>{{ err(errors, 'reference') }}</div>
+      {% if actor.support_mode %}
+      <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{{ t("err.support_mode_blocked") }}</p>
+      {% else %}
+      <button class="btn-primary w-full" data-busy="{{ t('common.saving') }}">{{ icon("check") }}{{ t("bill.i_paid") }}</button>
+      {% endif %}
+      {{ err(errors, "status") }}
+    </form>
+    {% endif %}
+
+    {% if inv.status in ("open", "claimed") %}
+    <form method="post" action="/billing/invoices/{{ inv.id }}/cancel" data-confirm="{{ t('bill.cancel_confirm') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn-ghost w-full text-rose-700">{{ t("bill.cancel") }}</button>
+    </form>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

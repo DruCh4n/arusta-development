@@ -5,7 +5,7 @@
 {% call page_header(t("user.edit") if user else t("user.new")) %}
   <a href="/users" class="btn-secondary">{{ t("common.back") }}</a>
 {% endcall %}
-{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{% if errors.limit %}{{ t(errors.limit) }} {% if actor.has("owner") %}<a href="/billing" class="font-semibold underline">{{ t("bill.upgrade") }} →</a>{% endif %}{% else %}{{ t("err.form") }}{% endif %}</div>{% endif %}
 <form method="post" class="card max-w-3xl space-y-6 p-6" novalidate x-data data-role="{{ values.get('role') or 'cashier' }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="grid gap-5 sm:grid-cols-2">

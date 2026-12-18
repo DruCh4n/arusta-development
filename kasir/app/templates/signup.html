@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="{{ lang }}" class="h-full bg-white">
+<head>
+  {% include "_head.html" %}
+  <title>{{ t("signup.title") }} · {{ t("app.name") }}</title>
+</head>
+<body class="h-full bg-white">
+{% from "macros.html" import err, cls, aria with context %}
+<div class="flex min-h-full">
+  <div class="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-brand-700 p-10 text-white lg:flex xl:w-[42%]">
+    <div class="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-500/40 blur-3xl" aria-hidden="true"></div>
+    <div class="absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-brand-900/50 blur-3xl" aria-hidden="true"></div>
+    <a href="/login" class="relative flex items-center gap-3">
+      <img src="{{ asset('img/icon.svg') }}" alt="" class="h-10 w-10 rounded-xl ring-2 ring-white/30">
+      <span class="text-xl font-bold">{{ t("app.name") }}</span>
+    </a>
+    <div class="relative">
+      <h2 class="max-w-md text-3xl font-bold leading-tight">{{ t("signup.side_title") }}</h2>
+      <ul class="mt-8 space-y-4 text-brand-50">
+        {% for k, ic in (("signup.side_1", "gift"), ("signup.side_2", "credit-card"), ("signup.side_3", "building-storefront")) %}
+        <li class="flex items-center gap-3"><span class="rounded-xl bg-white/10 p-2">{{ icon(ic, "h-5 w-5") }}</span>{{ t(k) }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    <p class="relative text-sm text-brand-200">{{ t("app.tagline") }}</p>
+  </div>
+
+  <div class="flex flex-1 flex-col justify-center px-5 py-10 sm:px-10">
+    <div class="mx-auto w-full max-w-lg">
+      <a href="/login" class="mb-8 flex items-center gap-3 lg:hidden">
+        <img src="{{ asset('img/icon.svg') }}" alt="" class="h-10 w-10">
+        <span class="text-xl font-bold text-slate-900">{{ t("app.name") }}</span>
+      </a>
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900">{{ t("signup.title") }}</h1>
+      <p class="mt-1 text-sm text-slate-500">{{ t("signup.subtitle") }}</p>
+      {% if errors %}<div class="mt-6 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+
+      <form method="post" action="/signup" class="mt-6 space-y-5" novalidate x-data="codeCheck" data-initial="{{ values.get('code') or '' }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {# Honeypot: people never see or fill this; simple bots do. #}
+        <div class="hidden" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+
+        <fieldset class="space-y-4">
+          <legend class="text-sm font-semibold text-slate-900">{{ t("signup.business") }}</legend>
+          <div><label class="label" for="name">{{ t("platform.company_name") }}</label>
+            <input class="{{ cls(errors, 'name') }}" id="name" name="name" required maxlength="80" autocomplete="organization"
+                   value="{{ values.get('name') or '' }}" @input="suggest($event.target.value)"{{ aria(errors, 'name') }}>{{ err(errors, 'name') }}</div>
+          <div><label class="label" for="code">{{ t("platform.company_code") }}</label>
+            <input class="{{ cls(errors, 'code') }} lowercase" id="code" name="code" required maxlength="20" autocapitalize="none"
+                   x-model="code" @input="touched = true; check()" aria-describedby="code-help code-status"{{ aria(errors, 'code') }}>
+            <p class="mt-1 text-xs text-slate-500" id="code-help">{{ t("signup.code_help") }}</p>
+            <p id="code-status" class="mt-1 text-xs font-medium" aria-live="polite">
+              <span x-show="state === 'ok'" x-cloak class="text-emerald-700">✓ {{ t("signup.code_ok") }}</span>
+              <span x-show="state === 'taken'" x-cloak class="text-rose-700">✕ {{ t("err.company_code") }}</span>
+            </p>{{ err(errors, 'code') }}</div>
+          <div><label class="label" for="business_type">{{ t("platform.business_type") }}</label>
+            <select class="input" id="business_type" name="business_type">
+              {% for b in biz %}<option value="{{ b }}" {{ "selected" if values.get('business_type') == b }}>{{ t("biz." ~ b) }}</option>{% endfor %}
+            </select></div>
+        </fieldset>
+
+        <fieldset class="space-y-4 border-t border-slate-100 pt-5">
+          <legend class="text-sm font-semibold text-slate-900">{{ t("signup.owner") }}</legend>
+          <div><label class="label" for="owner_name">{{ t("platform.owner_name") }}</label>
+            <input class="{{ cls(errors, 'owner_name') }}" id="owner_name" name="owner_name" required maxlength="80" autocomplete="name"
+                   value="{{ values.get('owner_name') or '' }}"{{ aria(errors, 'owner_name') }}>{{ err(errors, 'owner_name') }}</div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div><label class="label" for="owner_email">{{ t("platform.owner_email") }}</label>
+              <input class="{{ cls(errors, 'owner_email') }}" id="owner_email" name="owner_email" type="email" required autocomplete="email"
+                     value="{{ values.get('owner_email') or '' }}"{{ aria(errors, 'owner_email') }}>{{ err(errors, 'owner_email') }}</div>
+            <div><label class="label" for="owner_password">{{ t("platform.owner_password") }}</label>
+              <input class="{{ cls(errors, 'owner_password') }}" id="owner_password" name="owner_password" type="password" required
+                     minlength="8" autocomplete="new-password"{{ aria(errors, 'owner_password') }}>{{ err(errors, 'owner_password') }}</div>
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-4 border-t border-slate-100 pt-5">
+          <legend class="text-sm font-semibold text-slate-900">{{ t("signup.first_branch") }}</legend>
+          <div class="grid gap-4 sm:grid-cols-[1fr_9rem]">
+            <div><label class="label" for="branch_name">{{ t("platform.branch_name") }}</label>
+              <input class="{{ cls(errors, 'branch_name') }}" id="branch_name" name="branch_name" required maxlength="80"
+                     value="{{ values.get('branch_name') or '' }}" placeholder="{{ t('signup.branch_ph') }}"{{ aria(errors, 'branch_name') }}>{{ err(errors, 'branch_name') }}</div>
+            <div><label class="label" for="branch_code">{{ t("platform.branch_code") }}</label>
+              <input class="{{ cls(errors, 'branch_code') }} font-mono uppercase" id="branch_code" name="branch_code" required maxlength="8"
+                     value="{{ values.get('branch_code') or '' }}" placeholder="PST"{{ aria(errors, 'branch_code') }}>{{ err(errors, 'branch_code') }}</div>
+          </div>
+        </fieldset>
+
+        <button class="btn-primary w-full" data-busy="{{ t('common.saving') }}">{{ t("signup.submit") }}</button>
+        <p class="text-center text-xs text-slate-500">{{ t("signup.trial_note") }}</p>
+      </form>
+      <p class="mt-6 text-center text-sm text-slate-600">{{ t("signup.have_account") }} <a href="/login" class="font-semibold text-brand-700 hover:underline">{{ t("login.submit") }}</a></p>
+    </div>
+  </div>
+</div>
+<script>
+document.addEventListener('alpine:init', () => {
+  Alpine.data('codeCheck', () => ({
+    code: '', state: '', touched: false, timer: null,
+    init() { this.code = this.$el.dataset.initial || ''; this.touched = !!this.code; if (this.code) this.check(); },
+    suggest(name) {
+      if (this.touched) return;
+      this.code = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20);
+      this.check();
+    },
+    check() {
+      clearTimeout(this.timer);
+      this.code = this.code.toLowerCase();
+      if (this.code.length < 3) { this.state = ''; return; }
+      this.timer = setTimeout(async () => {
+        try {
+          const r = await fetch('/signup/check?code=' + encodeURIComponent(this.code));
+          this.state = (await r.json()).ok ? 'ok' : 'taken';
+        } catch (e) { this.state = ''; }
+      }, 300);
+    },
+  }));
+});
+</script>
+</body>
+</html>
