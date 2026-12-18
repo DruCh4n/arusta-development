@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("stock.documents") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.stock")) %}{% endcall %}
+{% set tab = "docs" %}{% set branch = none %}{% include "stock/_tabs.html" %}
+<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+  <div class="flex gap-2 overflow-x-auto">
+    <a href="/stock/docs" class="{{ 'chip-violet' if not kind else 'chip-slate' }} min-h-[36px] px-3">{{ t("menu.all") }}</a>
+    {% for k in kinds %}<a href="/stock/docs?kind={{ k }}" class="{{ 'chip-violet' if kind == k else 'chip-slate' }} min-h-[36px] px-3">{% if k == "receive" %}{{ t("stockdoc.kind_receive") }}{% elif k == "transfer" %}{{ t("stockdoc.kind_transfer") }}{% elif k == "waste" %}{{ t("stockdoc.kind_waste") }}{% else %}{{ t("stockdoc.kind_count") }}{% endif %}</a>{% endfor %}
+  </div>
+  {% include "stock/_new_buttons.html" %}
+</div>
+{% if rows %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("stockdoc.number") }}</th><th>{{ t("stock.kind") }}</th><th>{{ t("menu.branch") }}</th><th class="text-right">{{ t("stockdoc.lines") }}</th><th>{{ t("stock.who") }}</th><th>{{ t("sale.time") }}</th></tr></thead>
+    <tbody>
+    {% for d, who in rows %}
+      <tr>
+        <td data-label="{{ t('stockdoc.number') }}"><a href="/stock/docs/{{ d.id }}" class="font-mono font-semibold text-brand-700 hover:underline">{{ d.number }}</a></td>
+        <td data-label="{{ t('stock.kind') }}">{% include "stock/_kind_chip.html" %}</td>
+        <td data-label="{{ t('menu.branch') }}" class="text-slate-600">{{ branch_map[d.branch_id].name }}{% if d.to_branch_id %} → {{ branch_map[d.to_branch_id].name }}{% endif %}</td>
+        <td data-label="{{ t('stockdoc.lines') }}" class="text-right tabular-nums">{{ d.lines|length }}</td>
+        <td data-label="{{ t('stock.who') }}" class="text-slate-600">{{ who }}</td>
+        <td data-label="{{ t('sale.time') }}" class="whitespace-nowrap text-slate-600">{{ d.created_at|wib }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}{{ empty_state("document-text", t("stockdoc.empty")) }}{% endif %}
+{% endblock %}

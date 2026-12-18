@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("stock.movements") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.stock"), branch.name if branch else None) %}{% endcall %}
+{% set tab = "moves" %}{% include "stock/_tabs.html" %}
+{% if branch %}
+<form method="get" class="mb-4 flex flex-wrap items-end gap-3">
+  {% include "stock/_branch_select.html" %}
+  <div><label class="label" for="product">{{ t("stock.product") }}</label>
+    <select class="input w-auto" id="product" name="product" onchange="this.form.submit()"><option value="">{{ t("menu.all") }}</option>
+      {% for p in products %}<option value="{{ p.id }}" {{ "selected" if product and p.id == product.id }}>{{ p.name }}</option>{% endfor %}</select></div>
+  <noscript><button class="btn-secondary">OK</button></noscript>
+</form>
+{% if rows %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("sale.time") }}</th><th>{{ t("stock.product") }}</th><th>{{ t("stock.kind") }}</th><th class="text-right">{{ t("stock.change") }}</th><th>{{ t("stock.ref") }}</th><th>{{ t("stock.who") }}</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td data-label="{{ t('sale.time') }}" class="whitespace-nowrap text-slate-600">{{ r.move.created_at|wib }}</td>
+        <td data-label="{{ t('stock.product') }}" class="font-medium text-slate-900">{{ r.product }}</td>
+        <td data-label="{{ t('stock.kind') }}"><span class="{{ {'sale': 'chip-violet', 'void': 'chip-slate', 'receive': 'chip-emerald', 'transfer_in': 'chip-sky', 'transfer_out': 'chip-sky', 'waste': 'chip-rose', 'adjust': 'chip-amber'}[r.move.kind] }}">{{ t("move." ~ r.move.kind) }}</span></td>
+        <td data-label="{{ t('stock.change') }}" class="text-right font-semibold tabular-nums {{ 'text-rose-700' if r.move.quantity < 0 else 'text-emerald-700' }}">{{ "+" if r.move.quantity > 0 }}{{ r.move.quantity|qty }} {{ r.unit }}</td>
+        <td data-label="{{ t('stock.ref') }}">{% if r.ref_url %}<a class="font-mono text-xs text-brand-700 hover:underline" href="{{ r.ref_url }}">{{ r.ref_label }}</a>{% endif %}</td>
+        <td data-label="{{ t('stock.who') }}" class="text-slate-600">{{ r.who or "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}{{ empty_state("clock", t("stock.no_moves")) }}{% endif %}
+{% endif %}
+{% endblock %}

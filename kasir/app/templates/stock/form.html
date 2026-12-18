@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria, empty_state with context %}
+{% set titles = {"receive": t("stockdoc.new_receive"), "transfer": t("stockdoc.new_transfer"), "waste": t("stockdoc.new_waste"), "count": t("stockdoc.new_count")} %}
+{% set helps = {"receive": t("stockdoc.help_receive"), "transfer": t("stockdoc.help_transfer"), "waste": t("stockdoc.help_waste"), "count": t("stockdoc.help_count")} %}
+{% block title %}{{ titles[kind] }}{% endblock %}
+{% block content %}
+{% call page_header(titles[kind], helps[kind]) %}
+  <a href="/stock/docs" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if not branch %}{{ empty_state("building-storefront", t("menu.no_branch")) }}
+{% elif not products %}{{ empty_state("cube", t("stock.empty"), "/products/new", t("product.empty_cta")) }}
+{% else %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t(errors.lines) if errors.get("lines") else t("err.form") }}</div>{% endif %}
+<script type="application/json" id="doc-data">{{ form_data|tojson }}</script>
+<form method="post" action="/stock/docs/new?kind={{ kind }}" class="max-w-4xl space-y-6" novalidate x-data="docForm()" data-confirm="{{ t('stockdoc.confirm') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card grid gap-5 p-6 sm:grid-cols-2">
+    <div><label class="label" for="branch_id">{{ t("stockdoc.from") if kind == "transfer" else t("menu.branch") }}</label>
+      <select class="{{ cls(errors, 'branch_id') }}" id="branch_id" name="branch_id" onchange="location.href = '/stock/docs/new?kind={{ kind }}&branch=' + this.value"{{ aria(errors, 'branch_id') }}>
+        {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if b.id == branch.id }}>{{ b.name }} ({{ b.code }})</option>{% endfor %}
+      </select>{{ err(errors, 'branch_id') }}</div>
+    {% if kind == "transfer" %}
+    <div><label class="label" for="to_branch_id">{{ t("stockdoc.to") }}</label>
+      <select class="{{ cls(errors, 'to_branch_id') }}" id="to_branch_id" name="to_branch_id"{{ aria(errors, 'to_branch_id') }}>
+        <option value="">—</option>
+        {% for b in targets %}<option value="{{ b.id }}" {{ "selected" if values.get('to_branch_id') == b.id|string }}>{{ b.name }} ({{ b.code }})</option>{% endfor %}
+      </select>{{ err(errors, 'to_branch_id') }}</div>
+    {% elif kind == "receive" %}
+    <div><label class="label" for="supplier">{{ t("stockdoc.supplier") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'supplier') }}" id="supplier" name="supplier" maxlength="80" value="{{ values.get('supplier') or '' }}">{{ err(errors, 'supplier') }}</div>
+    {% elif kind == "waste" %}
+    <div><label class="label" for="reason">{{ t("stockdoc.reason") }}</label>
+      <input class="{{ cls(errors, 'reason') }}" id="reason" name="reason" maxlength="200" list="reasons" value="{{ values.get('reason') or '' }}"{{ aria(errors, 'reason') }}>
+      <datalist id="reasons"><option value="{{ t('stockdoc.r_expired') }}"><option value="{{ t('stockdoc.r_broken') }}"><option value="{{ t('stockdoc.r_spilled') }}"><option value="{{ t('stockdoc.r_sample') }}"></datalist>
+      {{ err(errors, 'reason') }}</div>
+    {% endif %}
+    <div class="sm:col-span-2"><label class="label" for="note">{{ t("pos.note") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'note') }}" id="note" name="note" maxlength="300" value="{{ values.get('note') or '' }}">{{ err(errors, 'note') }}</div>
+  </section>
+
+  {% if kind == "count" %}
+  <section class="card overflow-hidden">
+    <p class="border-b border-slate-100 px-6 py-3 text-sm text-slate-500">{{ t("stockdoc.count_hint") }}</p>
+    <table class="table-stack">
+      <thead><tr><th>{{ t("stock.product") }}</th><th class="text-right">{{ t("stockdoc.system") }}</th><th class="text-right">{{ t("stockdoc.counted") }}</th></tr></thead>
+      <tbody>
+      {% for p in products %}
+        <tr>
+          <td data-label="{{ t('stock.product') }}" class="font-medium text-slate-900">{{ p.name }}<input type="hidden" name="product_ids" value="{{ p.id }}"></td>
+          <td data-label="{{ t('stockdoc.system') }}" class="text-right tabular-nums text-slate-600">{{ (balances.get(p.id) or 0)|qty }} {{ p.unit }}</td>
+          <td data-label="{{ t('stockdoc.counted') }}" class="text-right"><input class="input ml-auto w-32 text-right tabular-nums" name="counted" inputmode="decimal" autocomplete="off" value="{{ counted.get(p.id|string, '') }}" aria-label="{{ t('stockdoc.counted') }} {{ p.name }}"></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% else %}
+  <section class="card space-y-3 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("stockdoc.items") }}</h2>
+    <template x-for="(row, i) in rows" :key="row.key">
+      <div class="grid items-end gap-2 {{ 'sm:grid-cols-[1fr_8rem_9rem_auto]' if kind == 'receive' else 'sm:grid-cols-[1fr_8rem_auto]' }}">
+        <div><label class="label" :for="'p-' + row.key">{{ t("stock.product") }}</label>
+          <select class="input" :id="'p-' + row.key" name="product_ids" x-model="row.product_id">
+            <option value="">—</option>
+            <template x-for="p in products" :key="p.id"><option :value="p.id" :selected="p.id === row.product_id" x-text="p.name + ' (' + p.unit + ')'"></option></template>
+          </select>
+          <p class="mt-1 text-xs text-slate-500" x-show="row.product_id" x-text="stockText(row.product_id)"></p></div>
+        <div><label class="label" :for="'q-' + row.key">{{ t("product.quantity") }}</label>
+          <input class="input text-right tabular-nums" :id="'q-' + row.key" name="quantities" inputmode="decimal" autocomplete="off" x-model="row.quantity"></div>
+        {% if kind == "receive" %}
+        <div><label class="label" :for="'c-' + row.key">{{ t("stockdoc.unit_cost") }}</label>
+          <input class="input text-right tabular-nums" :id="'c-' + row.key" name="unit_costs" inputmode="numeric" autocomplete="off" x-model="row.unit_cost" placeholder="{{ t('common.optional') }}"></div>
+        {% endif %}
+        <button type="button" class="btn-ghost px-3 text-rose-700" @click="rows.splice(i, 1)" aria-label="{{ t('product.remove_component') }}">{{ icon("x-mark") }}</button>
+      </div>
+    </template>
+    <button type="button" class="btn-secondary" @click="add()">{{ icon("plus") }}{{ t("stockdoc.add_line") }}</button>
+  </section>
+  {% endif %}
+  <div class="flex justify-end gap-2">
+    <a href="/stock/docs" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("check-circle") }}{{ t("stockdoc.post") }}</button>
+  </div>
+</form>
+<script>
+  function docForm() {
+    const data = JSON.parse(document.getElementById('doc-data').textContent);
+    const label = {{ t("stockdoc.now_in_stock")|tojson }};
+    let n = 0;
+    const rows = data.rows.length ? data.rows : [{ product_id: '', quantity: '', unit_cost: '' }];
+    return {
+      products: data.products,
+      rows: rows.map((r) => ({ ...r, key: n++ })),
+      add() { this.rows.push({ product_id: '', quantity: '', unit_cost: '', key: n++ }); },
+      stockText(id) { const p = this.products.find((x) => x.id === id); return p ? label + ': ' + (+p.stock) + ' ' + p.unit : ''; },
+    };
+  }
+</script>
+{% endif %}
+{% endblock %}

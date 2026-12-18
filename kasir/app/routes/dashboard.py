@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
 from ..models import Branch, User
-from ..services import audit, branches
+from ..services import audit, branches, stockdocs
 from ..web import Ctx, render, user_ctx
 
 router = APIRouter()
@@ -15,7 +15,8 @@ def dashboard(ctx: Ctx = Depends(user_ctx)):
     n_users = None
     if ctx.actor.has("owner", "manager"):
         n_users = ctx.db.scalar(select(func.count()).select_from(User).where(User.active))
-    return render(ctx, "dashboard.html", n_branches=len(visible), n_users=n_users,
+    low = stockdocs.low_everywhere(ctx.db, ctx.actor) if ctx.actor.has("owner", "manager") else []
+    return render(ctx, "dashboard.html", n_branches=len(visible), n_users=n_users, low=low,
                   has_location=all(b.lat is not None for b in visible) if visible else False)
 
 

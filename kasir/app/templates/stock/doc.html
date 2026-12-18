@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header with context %}
+{% block title %}{{ doc.number }}{% endblock %}
+{% block content %}
+{% call page_header(doc.number, doc.created_at|wib ~ " · " ~ who) %}
+  <a href="/stock/docs" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+<div class="grid gap-6 lg:grid-cols-3">
+  <section class="card space-y-3 p-6 text-sm">
+    {% set d = doc %}<p>{% include "stock/_kind_chip.html" %}</p>
+    <dl class="space-y-2">
+      <div><dt class="text-xs text-slate-500">{{ t("stockdoc.from") if doc.kind == "transfer" else t("menu.branch") }}</dt><dd class="font-medium">{{ branch.name }} ({{ branch.code }})</dd></div>
+      {% if to_branch %}<div><dt class="text-xs text-slate-500">{{ t("stockdoc.to") }}</dt><dd class="font-medium">{{ to_branch.name }} ({{ to_branch.code }})</dd></div>{% endif %}
+      {% if doc.supplier %}<div><dt class="text-xs text-slate-500">{{ t("stockdoc.supplier") }}</dt><dd class="font-medium">{{ doc.supplier }}</dd></div>{% endif %}
+      {% if doc.reason %}<div><dt class="text-xs text-slate-500">{{ t("stockdoc.reason") }}</dt><dd class="font-medium">{{ doc.reason }}</dd></div>{% endif %}
+      {% if doc.note %}<div><dt class="text-xs text-slate-500">{{ t("pos.note") }}</dt><dd>{{ doc.note }}</dd></div>{% endif %}
+    </dl>
+  </section>
+  <section class="card overflow-hidden lg:col-span-2">
+    <table class="w-full text-sm">
+      {% if doc.kind == "count" %}
+      <thead><tr class="text-left text-xs uppercase tracking-wide text-slate-500"><th class="px-6 py-3">{{ t("stock.product") }}</th><th class="px-3 py-3 text-right">{{ t("stockdoc.system") }}</th><th class="px-3 py-3 text-right">{{ t("stockdoc.counted") }}</th><th class="px-6 py-3 text-right">{{ t("shift.difference") }}</th></tr></thead>
+      <tbody class="divide-y divide-slate-100 tabular-nums">
+      {% for ln in doc.lines %}{% set p = products[ln.product_id] %}
+        <tr><td class="px-6 py-2 font-medium">{{ p.name }}</td><td class="px-3 py-2 text-right">{{ ln.system_qty|qty }}</td><td class="px-3 py-2 text-right">{{ ln.counted_qty|qty }}</td>
+          <td class="px-6 py-2 text-right font-semibold {{ 'text-rose-700' if ln.difference < 0 else 'text-emerald-700' if ln.difference > 0 else 'text-slate-400' }}">{{ "+" if ln.difference > 0 }}{{ ln.difference|qty }} {{ p.unit }}</td></tr>
+      {% endfor %}
+      </tbody>
+      {% else %}
+      <thead><tr class="text-left text-xs uppercase tracking-wide text-slate-500"><th class="px-6 py-3">{{ t("stock.product") }}</th><th class="px-3 py-3 text-right">{{ t("product.quantity") }}</th>{% if doc.kind == "receive" %}<th class="px-6 py-3 text-right">{{ t("stockdoc.unit_cost") }}</th>{% endif %}</tr></thead>
+      <tbody class="divide-y divide-slate-100 tabular-nums">
+      {% for ln in doc.lines %}{% set p = products[ln.product_id] %}
+        <tr><td class="px-6 py-2 font-medium">{{ p.name }}</td><td class="px-3 py-2 text-right">{{ ln.quantity|qty }} {{ p.unit }}</td>{% if doc.kind == "receive" %}<td class="px-6 py-2 text-right">{{ ln.unit_cost|rupiah if ln.unit_cost is not none else "—" }}</td>{% endif %}</tr>
+      {% endfor %}
+      </tbody>
+      {% endif %}
+    </table>
+  </section>
+</div>
+{% endblock %}

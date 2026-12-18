@@ -13,8 +13,9 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 1 · Tenancy core: roles, RLS, both logins, sessions, CSRF, audit, branches, users, i18n, UI shell | ✅ |
 | 2 · Catalog: categories, products, recipes, per-branch prices, tax settings, images, cashier menu | ✅ |
 | 3 · POS online: shifts, sales, payments (cash/QRIS/transfer/card), receipts + ESC/POS printing, void, stock ledger | ✅ |
-| 4 · Stock documents | next |
-| 5 · Offline POS · 6 · Attendance · 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
+| 4 · Stock documents: receive, transfer, waste, count (opname); on hand, movement history, dashboard low stock | ✅ |
+| 5 · Offline POS | next |
+| 6 · Attendance · 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
 
 ## How it is put together
 
@@ -37,6 +38,8 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 - **Stock ledger (`app/services/stock.py`).** `stock_movements` is append-only (a trigger refuses update/delete);
   a SECURITY DEFINER trigger keeps `stock_balances`, which the app login can only read. A sale moves the product
   itself if it tracks stock, otherwise its recipe components. A void writes the reverse movements.
+  Stock documents (`app/services/stockdocs.py`: receive, transfer, waste, count) are insert-only and numbered
+  `RCV/TRF/WST/OPN-BRANCH-YYYYMMDD-01`; a count posts the difference from the system as an adjustment.
 - **Printing.** `/sales/{id}/receipt` is a 58/80 mm print page; `static/js/escpos.js` sends ESC/POS bytes to a
   thermal printer over Web Bluetooth or Web Serial (Chrome/Edge).
 - **Time:** `app/clock.py` (`now_wib`, `today_wib`, `to_wib`). **Money:** integer Rupiah, `|rupiah` filter.

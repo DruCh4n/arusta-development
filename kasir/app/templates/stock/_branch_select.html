@@ -1,0 +1,6 @@
+{% if branches|length > 1 %}
+<div><label class="label" for="branch">{{ t("menu.branch") }}</label>
+  <select class="input w-auto" id="branch" name="branch" onchange="this.form.submit()">
+    {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if branch and b.id == branch.id }}>{{ b.name }}</option>{% endfor %}
+  </select></div>
+{% endif %}

@@ -1,0 +1,5 @@
+<div class="flex flex-wrap gap-2">
+  {% for k, ic in (("receive", "arrow-down-tray"), ("transfer", "arrows-right-left"), ("waste", "trash"), ("count", "clipboard-document-check")) %}
+  <a href="/stock/docs/new?kind={{ k }}{{ '&branch=' ~ branch.id if branch }}" class="{{ 'btn-primary' if k == 'receive' else 'btn-secondary' }}">{{ icon(ic) }}{% if k == "receive" %}{{ t("stockdoc.new_receive") }}{% elif k == "transfer" %}{{ t("stockdoc.new_transfer") }}{% elif k == "waste" %}{{ t("stockdoc.new_waste") }}{% else %}{{ t("stockdoc.new_count") }}{% endif %}</a>
+  {% endfor %}
+</div>

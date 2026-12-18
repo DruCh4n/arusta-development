@@ -1,0 +1,4 @@
+{%- if d.kind == "receive" %}<span class="chip-emerald">{{ t("stockdoc.kind_receive") }}</span>
+{%- elif d.kind == "transfer" %}<span class="chip-sky">{{ t("stockdoc.kind_transfer") }}</span>
+{%- elif d.kind == "waste" %}<span class="chip-rose">{{ t("stockdoc.kind_waste") }}</span>
+{%- else %}<span class="chip-amber">{{ t("stockdoc.kind_count") }}</span>{% endif -%}

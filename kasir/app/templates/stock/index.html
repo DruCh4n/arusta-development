@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("nav.stock") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.stock"), branch.name if branch else None) %}{% endcall %}
+{% set tab = "onhand" %}{% include "stock/_tabs.html" %}
+{% if not branch %}{{ empty_state("building-storefront", t("menu.no_branch")) }}{% else %}
+<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+  <form method="get" class="flex flex-wrap items-end gap-3">
+    {% include "stock/_branch_select.html" %}
+    <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-400">{{ icon("magnifying-glass") }}</span>
+      <input class="input w-56 pl-10" type="search" name="q" value="{{ q }}" placeholder="{{ t('product.search') }}" aria-label="{{ t('product.search') }}"></div>
+    <label class="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" name="low" value="1" class="h-5 w-5 rounded text-brand-600" {{ "checked" if low }} onchange="this.form.submit()"> {{ t("stock.only_low") }} <span class="chip-amber">{{ n_low }}</span></label>
+  </form>
+  {% include "stock/_new_buttons.html" %}
+</div>
+{% if rows %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("product.name") }}</th><th class="text-right">{{ t("stock.qty") }}</th><th class="text-right">{{ t("product.min_stock") }}</th><th></th><th><span class="sr-only">{{ t("common.actions") }}</span></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'bg-amber-50/60' if r.low }}">
+        <td data-label="{{ t('product.name') }}"><span class="font-semibold text-slate-900">{{ r.product.name }}</span>{% if r.product.sku %} <span class="font-mono text-xs text-slate-500">{{ r.product.sku }}</span>{% endif %}{% if not r.product.active %} <span class="chip-slate">{{ t("common.inactive") }}</span>{% endif %}</td>
+        <td data-label="{{ t('stock.qty') }}" class="text-right font-semibold tabular-nums {{ 'text-rose-700' if r.quantity < 0 else 'text-amber-800' if r.low }}">{{ r.quantity|qty }} {{ r.product.unit }}</td>
+        <td data-label="{{ t('product.min_stock') }}" class="text-right tabular-nums text-slate-500">{{ r.product.min_stock|qty }}</td>
+        <td>{% if r.low %}<span class="chip-amber">{{ t("pos.low") }}</span>{% endif %}</td>
+        <td class="text-right"><a class="btn-ghost px-3" href="/stock/movements?branch={{ branch.id }}&product={{ r.product.id }}">{{ icon("clock") }}<span class="sm:sr-only">{{ t("stock.movements") }}</span></a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}{{ empty_state("cube", t("stock.empty"), "/products/new", t("product.empty_cta")) }}{% endif %}
+{% endif %}
+{% endblock %}

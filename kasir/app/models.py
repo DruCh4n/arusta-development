@@ -273,3 +273,39 @@ class StockBalance(Base):
     product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     updated_at: Mapped[datetime]
+
+
+# ── Phase 4: stock documents ──────────────────────────────────────────────
+class StockDocument(Base):
+    __tablename__ = "stock_documents"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str]
+    number: Mapped[str]
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    to_branch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    supplier: Mapped[str] = mapped_column(default="")
+    reason: Mapped[str] = mapped_column(default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    lines: Mapped[list["StockDocumentLine"]] = relationship(
+        lazy="selectin", order_by="StockDocumentLine.line_no", viewonly=True,
+        primaryjoin="StockDocument.id == foreign(StockDocumentLine.document_id)")
+
+
+class StockDocumentLine(Base):
+    __tablename__ = "stock_document_lines"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    line_no: Mapped[int]
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    unit_cost: Mapped[int | None] = mapped_column(BigInteger)
+    system_qty: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    counted_qty: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+
+    @property
+    def difference(self) -> Decimal | None:
+        return None if self.counted_qty is None else self.counted_qty - self.system_qty
