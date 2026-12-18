@@ -213,6 +213,7 @@ class Sale(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     offline: Mapped[bool] = mapped_column(default=False)
     price_mismatch: Mapped[bool] = mapped_column(default=False)
+    offline_ref: Mapped[str | None]
     void_reason: Mapped[str | None]
     voided_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     voided_at: Mapped[datetime | None]

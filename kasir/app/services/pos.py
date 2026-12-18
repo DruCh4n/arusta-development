@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import tax as taxmod
 from ..actor import Actor, Forbidden, Invalid, NotFound
 from ..clock import WIB
-from ..models import Branch, BranchProduct, Company, Payment, Product, Sale, SaleLine, StockMovement, User
+from ..models import Branch, BranchProduct, Company, Payment, Product, Sale, SaleLine, Shift, StockMovement, User
 from . import audit, catalog, shifts, stock
 
 METHODS = shifts.METHODS
@@ -56,6 +56,30 @@ def pos_items(db: Session, actor: Actor, branch_id: uuid.UUID) -> list[PosItem]:
             for m in catalog.menu(db, actor, branch_id)]
 
 
+def _uuid_or_none(v) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(v))
+    except (ValueError, TypeError):
+        return None
+
+
+OFFLINE_MAX_AGE = timedelta(days=14)
+
+
+def _sold_at(v) -> datetime:
+    """The tablet's clock for an offline sale: not in the future (5 min slack) and at most 14 days old."""
+    try:
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        raise Invalid({"sold_at": "err.sold_at"}) from None
+    if dt.tzinfo is None:
+        raise Invalid({"sold_at": "err.sold_at"})
+    now = datetime.now(WIB)
+    if dt > now + timedelta(minutes=5) or dt < now - OFFLINE_MAX_AGE:
+        raise Invalid({"sold_at": "err.sold_at"})
+    return dt
+
+
 def _money(v, key: str, errors: dict) -> int:
     try:
         n = _int(v)
@@ -70,7 +94,12 @@ def _money(v, key: str, errors: dict) -> int:
 def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
     """Returns (sale, created). payload:
     {id, lines: [{product_id, quantity, discount}], order_discount, note,
-     payment: {method, tendered, reference}}. Prices sent by the tablet are ignored."""
+     payment: {method, tendered, reference}}. Online, prices sent by the tablet are ignored.
+
+    Offline sales (synced later from the tablet's outbox) add: offline: true, shift_id, sold_at (tablet time),
+    offline_ref (temporary receipt number), lines[].unit_price, totals {tax, total} and tax {mode, rate, name}.
+    The customer already paid, so the price actually charged is kept; if it differs from today's price
+    the sale is flagged price_mismatch for the reports."""
     actor.require(*shifts.SELLERS)
     actor.require_employee()
     try:
@@ -84,9 +113,19 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
             raise Invalid({"id": "err.sale_id"})
         return existing, False
 
-    shift = shifts.current(db, actor)
-    if shift is None:
-        raise Invalid({"shift": "err.no_shift"})
+    offline = payload.get("offline") is True
+    if offline:
+        shift = db.get(Shift, _uuid_or_none(payload.get("shift_id")))
+        if shift is None or shift.user_id != actor.id:
+            raise Invalid({"shift": "err.offline_shift"})
+        sold_at = _sold_at(payload.get("sold_at"))
+        offline_ref = str(payload.get("offline_ref") or "")[:40] or None
+    else:
+        shift = shifts.current(db, actor)
+        if shift is None:
+            raise Invalid({"shift": "err.no_shift"})
+        sold_at, offline_ref = None, None
+    mismatch = False
     branch_id = shift.branch_id
     actor.require_branch(branch_id)
 
@@ -112,10 +151,16 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
     for i, (pid, ln) in enumerate(zip(ids, raw_lines)):
         p = products.get(pid)
         bp = overrides.get(pid)
-        if p is None or not p.active or (bp is not None and not bp.available):
+        on_sale = p is not None and p.active and not (bp is not None and not bp.available)
+        if p is None or (not on_sale and not offline):
             errors[f"line_{i}"] = "err.not_for_sale"
             continue
         price = bp.price_override if bp is not None and bp.price_override is not None else p.price
+        if offline:
+            charged = _money(ln.get("unit_price"), f"line_{i}", errors)
+            if charged != price or not on_sale:
+                mismatch = True
+            price = charged
         try:
             qty = Decimal(str(ln.get("quantity", "1")).replace(",", "."))
             if not (Decimal(0) < qty <= MAX_QTY) or qty.as_tuple().exponent < -3:
@@ -141,7 +186,27 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
         raise Invalid(errors)
 
     company = db.get(Company, actor.company_id)
-    t = taxmod.compute(subtotal - order_discount, company.tax_mode, company.tax_rate)
+    tax_mode, tax_rate, tax_name = company.tax_mode, company.tax_rate, company.tax_name
+    if offline:
+        # Use the tax the tablet showed the customer; flag it if it is not today's tax.
+        tx = payload.get("tax") or {}
+        try:
+            c_mode, c_rate = tx.get("mode"), Decimal(str(tx.get("rate")))
+        except (InvalidOperation, ValueError):
+            c_mode, c_rate = None, None
+        if c_mode in taxmod.MODES and c_rate is not None and Decimal(0) <= c_rate <= 100:
+            if (c_mode, c_rate) != (tax_mode, tax_rate):
+                mismatch = True
+            tax_mode, tax_rate, tax_name = c_mode, c_rate, str(tx.get("name") or "")[:30]
+    t = taxmod.compute(subtotal - order_discount, tax_mode, tax_rate)
+    if offline:
+        totals = payload.get("totals") or {}
+        try:
+            c_total = _int(totals.get("total"), t.total)
+        except ValueError:
+            raise Invalid({"totals": "err.totals"}) from None
+        if c_total != t.total:
+            raise Invalid({"totals": "err.totals"})  # the tablet and the server disagree on the sum: never guess
 
     pay = payload.get("payment") or {}
     method = pay.get("method")
@@ -161,11 +226,13 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
         raise Invalid(errors)
     change = (tendered - t.total) if tendered is not None else 0
 
-    receipt_no = db.scalar(text("select next_receipt_number(:b, now())"), {"b": branch_id})
+    receipt_no = db.scalar(text("select next_receipt_number(:b, coalesce(:at, now()))"), {"b": branch_id, "at": sold_at})
     sale = Sale(id=sale_id, company_id=actor.company_id, branch_id=branch_id, shift_id=shift.id, cashier_id=actor.id,
                 receipt_no=receipt_no, subtotal=subtotal, order_discount=order_discount, tax=t.tax, total=t.total,
-                paid=t.total, change_given=change, balance=0, tax_mode=company.tax_mode, tax_rate=company.tax_rate,
-                tax_name=company.tax_name, note=note)
+                paid=t.total, change_given=change, balance=0, tax_mode=tax_mode, tax_rate=tax_rate,
+                tax_name=tax_name, note=note, offline=offline, offline_ref=offline_ref, price_mismatch=mismatch)
+    if sold_at is not None:
+        sale.sold_at = sold_at
     try:
         with db.begin_nested():
             db.add(sale)
@@ -264,6 +331,23 @@ def sales_list(db: Session, actor: Actor, day: date, branch_id: uuid.UUID | None
         q = q.where(Sale.branch_id == branch_id)
     if actor.has("cashier") and not shift_id:
         raise Forbidden()
+    if not actor.all_branches:
+        q = q.where(Sale.branch_id.in_(actor.branch_ids or {uuid.UUID(int=0)}))
+    return list(db.execute(q).tuples())
+
+
+FLAG_DAYS = 30
+
+
+def flagged(db: Session, actor: Actor, branch_id: uuid.UUID | None = None,
+            days: int = FLAG_DAYS) -> list[tuple[Sale, str, str]]:
+    """Offline sales whose price differed from the server's price when they arrived (last 30 days)."""
+    actor.require("owner", "manager")
+    since = datetime.now(WIB) - timedelta(days=days)
+    q = (select(Sale, Branch.code, User.name).join(Branch, Branch.id == Sale.branch_id).join(User, User.id == Sale.cashier_id)
+         .where(Sale.price_mismatch.is_(True), Sale.sold_at >= since).order_by(Sale.sold_at.desc()).limit(500))
+    if branch_id:
+        q = q.where(Sale.branch_id == branch_id)
     if not actor.all_branches:
         q = q.where(Sale.branch_id.in_(actor.branch_ids or {uuid.UUID(int=0)}))
     return list(db.execute(q).tuples())

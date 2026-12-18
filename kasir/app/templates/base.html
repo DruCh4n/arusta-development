@@ -6,7 +6,7 @@
   <title>{% block title %}{{ t("app.name") }}{% endblock %} · {{ t("app.name") }}</title>
 </head>
 {# hx-headers uses single quotes around |tojson (never double quotes). #}
-<body class="h-full" hx-headers='{{ {"X-CSRF-Token": csrf_token}|tojson }}' x-data="{ drawer: false }" @keydown.escape="drawer = false">
+<body class="h-full" hx-headers='{{ {"X-CSRF-Token": csrf_token}|tojson }}' data-user="{{ actor.id if actor and actor.company_id else '' }}" x-data="{ drawer: false }" @keydown.escape="drawer = false">
 {% set role = actor.effective_role if actor else "" %}
 {% set path = request.url.path %}
 {% macro nav(href, icon_name, label, match=None) -%}
@@ -111,6 +111,12 @@
     {% endblock %}
   </div>
 
+  {% if actor and actor.company_id %}
+  <script type="application/json" id="outbox-text">{{ {
+    "online": t("outbox.online"), "offline": t("outbox.offline"), "pending": t("outbox.pending"), "failed": t("outbox.failed"),
+    "discard_confirm": t("outbox.discard_confirm"), "leave_confirm": t("outbox.leave_confirm"),
+  }|tojson }}</script>
+  {% endif %}
   {% include "_toasts.html" %}
 </body>
 </html>

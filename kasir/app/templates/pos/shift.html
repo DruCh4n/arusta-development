@@ -29,7 +29,7 @@
     {% if shift.closed_at %}<p class="text-sm text-slate-500">{{ t("shift.closed_at") }}: {{ shift.closed_at|wib }}{% if shift.close_note %} · “{{ shift.close_note }}”{% endif %}</p>{% endif %}
   </section>
   {% if can_close %}
-  <form method="post" action="/shifts/{{ shift.id }}/close" class="card h-fit space-y-4 p-6" novalidate data-confirm="{{ t('shift.close_confirm') }}">
+  <form method="post" action="/shifts/{{ shift.id }}/close" class="card h-fit space-y-4 p-6" novalidate data-outbox-guard data-confirm="{{ t('shift.close_confirm') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <h2 class="font-semibold text-slate-900">{{ t("shift.close") }}</h2>
     <div><label class="label" for="counted_display">{{ t("shift.counted_cash") }}</label>

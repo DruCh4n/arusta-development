@@ -37,6 +37,7 @@
     line(lr(d.receipt_no, '', cols).trimEnd());
     line(lr(d.time, d.cashier, cols));
     if (d.status === 'void') { raw(ESC, 0x61, 1); line('*** BATAL / VOID ***'); raw(ESC, 0x61, 0); }
+    if (d.offline_note) { raw(ESC, 0x61, 1); wrap(d.offline_note, cols).forEach((s) => line(s)); raw(ESC, 0x61, 0); }
     rule();
     for (const l of d.lines) {
       wrap(l.name, cols).forEach((s) => line(s));

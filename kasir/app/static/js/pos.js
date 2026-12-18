@@ -1,4 +1,6 @@
 // Cashier screen (Alpine component). Prices shown here are a preview: the server re-prices every sale.
+// Without internet the sale is kept in the outbox (outbox.js) with a temporary number and sent later;
+// then the server keeps the price shown here (the customer already paid it) and flags it if prices changed.
 function posScreen() {
   const data = JSON.parse(document.getElementById('pos-data').textContent);
   const text = JSON.parse(document.getElementById('pos-text').textContent);
@@ -23,6 +25,12 @@ function posScreen() {
           this.orderDiscount = saved.orderDiscount || 0; this.note = saved.note || ''; this.saleId = saved.saleId || null;
         }
       } catch (e) { /* storage blocked: start empty */ }
+      // Keep the product photos for offline use (the service worker stores them).
+      const imgs = this.data.items.map((p) => p.image).filter(Boolean);
+      if (this.data.qris) imgs.push(this.data.qris);
+      if (imgs.length && navigator.serviceWorker) {
+        navigator.serviceWorker.ready.then((reg) => reg.active && reg.active.postMessage({ type: 'warm', urls: imgs })).catch(() => null);
+      }
     },
     save() {
       try {
@@ -93,10 +101,15 @@ function posScreen() {
         lines: this.cart.map((l) => ({ product_id: l.id, quantity: l.qty, discount: Math.min(l.discount, this.gross(l)) })),
         payment: { method: this.method, tendered: this.method === 'cash' ? this.tendered : null, reference: this.reference },
       };
+      if (navigator.onLine === false) { await this.saveOffline(body); this.busy = false; return; }
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 10000);  // a hanging connection counts as offline
       try {
         const r = await fetch('/pos/sales', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() }, body: JSON.stringify(body),
+          signal: ctl.signal,
         });
+        clearTimeout(timer);
         const res = await r.json().catch(() => ({}));
         if (r.ok && res.ok) {
           this.done = res; this.payOpen = false;
@@ -108,13 +121,58 @@ function posScreen() {
           this.error = Object.values(res.errors || {}).join(' ') || ('Error ' + r.status);
         }
       } catch (e) {
-        this.error = this.text.offline;
+        // No answer: maybe the sale reached the server, maybe not. The outbox resends it with the same id,
+        // so it is stored exactly once either way.
+        clearTimeout(timer);
+        await this.saveOffline(body);
       } finally {
         this.busy = false;
       }
     },
+
+    async saveOffline(body) {
+      const now = new Date();
+      const p2 = (n) => String(n).padStart(2, '0');
+      const ymd = now.getFullYear() + p2(now.getMonth() + 1) + p2(now.getDate());
+      const hms = p2(now.getHours()) + p2(now.getMinutes()) + p2(now.getSeconds());
+      const ref = ('OFF-' + this.data.branch.code + '-' + ymd + '-' + hms + '-' + body.id.slice(0, 4)).toUpperCase().slice(0, 40);
+      const t = this.totals();
+      const lines = this.cart.map((l) => ({ ...l, discount: Math.min(l.discount, this.gross(l)) }));
+      const offline = {
+        ...body, offline: true, shift_id: this.data.shift, sold_at: now.toISOString(), offline_ref: ref,
+        lines: lines.map((l) => ({ product_id: l.id, quantity: l.qty, discount: l.discount, unit_price: l.price })),
+        tax: { mode: this.data.tax.mode, rate: this.data.tax.rate, name: this.data.tax.name },
+        totals: { subtotal: this.subtotal(), tax: t.tax, total: t.total },
+      };
+      try {
+        await window.KasirOutbox.add({ id: body.id, ref, total: t.total, body: offline });
+        window.KasirOutbox.setOnline(false);
+      } catch (e) {
+        this.error = this.text.storage_fail;  // nothing saved: the cart stays, the cashier can try again
+        return;
+      }
+      const cash = body.payment.method === 'cash';
+      const change = cash ? Math.max(0, (body.payment.tendered || 0) - t.total) : 0;
+      const rc = this.data.receipt;
+      const receipt = {
+        store: rc.store, branch: this.data.branch.name, address: this.data.branch.address, header: rc.header, footer: rc.footer,
+        receipt_no: ref, time: p2(now.getDate()) + '-' + p2(now.getMonth() + 1) + '-' + now.getFullYear() + ' ' + p2(now.getHours()) + ':' + p2(now.getMinutes()),
+        cashier: rc.cashier, status: 'completed', offline_note: this.text.offline_note,
+        lines: lines.map((l) => ({ name: l.name, qty: String(+l.qty.toFixed(3)), unit: l.unit, price: l.price, discount: l.discount, total: this.gross(l) - l.discount })),
+        subtotal: this.subtotal(), order_discount: body.order_discount, tax: t.tax,
+        tax_label: this.data.tax.mode === 'none' ? '' : this.data.tax.label + (this.data.tax.mode === 'inclusive' ? ' (' + this.text.included + ')' : ''),
+        tax_mode: this.data.tax.mode, total: t.total,
+        payments: t.total > 0 ? [{ method: body.payment.method, label: this.text.methods[body.payment.method], amount: t.total, tendered: cash ? body.payment.tendered : null, reference: body.payment.reference }] : [],
+        change, balance: 0,
+      };
+      this.done = { offline: true, receipt_no: ref, total: t.total, change, receipt };
+      this.payOpen = false;
+      this.cart = []; this.orderDiscount = 0; this.note = ''; this.saleId = null; this.save();
+      this.$nextTick(() => this.$refs.next && this.$refs.next.focus());
+    },
     async printDirect() {
       try {
+        if (this.done.offline) { await window.KasirPrinter.print(this.done.receipt); return; }
         const r = await fetch(this.done.receipt_url + '.json');
         await window.KasirPrinter.print(await r.json());
       } catch (e) {

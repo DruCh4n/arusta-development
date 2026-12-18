@@ -6,11 +6,11 @@
     {% for s, bcode, cname in rows %}
       <tr class="{{ 'opacity-60' if s.status == 'void' }}">
         <td data-label="{{ t('sale.receipt_no') }}"><a href="/sales/{{ s.id }}" class="font-mono font-semibold text-brand-700 hover:underline">{{ s.receipt_no }}</a></td>
-        <td data-label="{{ t('sale.time') }}" class="text-slate-600">{{ s.sold_at|wib("%H:%M") }}</td>
+        <td data-label="{{ t('sale.time') }}" class="text-slate-600">{{ s.sold_at|wib("%d-%m %H:%M" if show_flagged else "%H:%M") }}</td>
         <td data-label="{{ t('sale.cashier') }}" class="text-slate-600">{{ cname }}</td>
         <td data-label="{{ t('sale.payment') }}" class="text-slate-600">{% for p in s.payments %}{{ t("pay." ~ p.method) }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
         <td data-label="{{ t('pos.total') }}" class="text-right font-semibold tabular-nums {{ 'line-through' if s.status == 'void' }}">{{ s.total|rupiah }}</td>
-        <td>{% if s.status == "void" %}<span class="chip-rose">{{ t("sale.void") }}</span>{% endif %}{% if s.price_mismatch %}<span class="chip-amber">{{ t("sale.price_mismatch") }}</span>{% endif %}</td>
+        <td>{% if s.status == "void" %}<span class="chip-rose">{{ t("sale.void") }}</span>{% endif %}{% if s.offline %}<span class="chip-slate" title="{{ s.offline_ref or '' }}">{{ t("sale.offline") }}</span>{% endif %}{% if s.price_mismatch %}<span class="chip-amber">{{ t("sale.price_mismatch") }}</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

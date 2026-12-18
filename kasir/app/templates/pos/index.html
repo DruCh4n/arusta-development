@@ -9,7 +9,9 @@
   "not_enough": t("err.not_enough_cash"), "ref_needed": t("err.reference_needed"),
   "clear_confirm": t("pos.clear_confirm"), "exact": t("pos.exact"), "qris_paid": t("pos.qris_paid"),
   "confirm": t("pos.confirm"), "included": t("pos.included"), "qty": t("product.quantity"),
-  "printer_fail": t("receipt.printer_fail"),
+  "printer_fail": t("receipt.printer_fail"), "storage_fail": t("pos.storage_fail"),
+  "offline_note": t("receipt.offline_note"),
+  "methods": {"cash": t("pay.cash"), "qris": t("pay.qris"), "transfer": t("pay.transfer"), "card": t("pay.card")},
 }|tojson }}</script>
 <div x-data="posScreen()" x-init="init()" class="flex h-[calc(100dvh-3.5rem)] md:h-dvh" @keydown.window.escape="payOpen = false">
   {# ── Left: products ── #}
@@ -19,6 +21,34 @@
         <div class="relative min-w-0 flex-1">
           <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-400">{{ icon("magnifying-glass") }}</span>
           <input class="input pl-10" type="search" x-model="q" placeholder="{{ t('product.search') }}" aria-label="{{ t('product.search') }}">
+        </div>
+        <div class="relative" x-data="outboxBadge()" @keydown.escape.stop="open = false">
+          <button type="button" class="min-h-[40px] whitespace-nowrap px-3" :class="tone()" @click="open = !open" data-testid="outbox-badge" aria-live="polite">
+            <span class="inline-block h-2 w-2 rounded-full bg-current" :class="s.syncing && 'animate-pulse'" aria-hidden="true"></span>
+            <span x-text="label()">{{ t("outbox.online") }}</span>
+          </button>
+          <div class="absolute right-0 top-full z-40 mt-2 w-80 max-w-[90vw] rounded-2xl bg-white p-4 text-sm shadow-2xl ring-1 ring-slate-200" x-show="open" x-cloak @click.outside="open = false">
+            <p class="font-semibold text-slate-900" x-text="label()"></p>
+            <p class="mt-1 text-slate-500" x-show="!s.pending && !s.failed">{{ t("outbox.all_sent") }}</p>
+            <p class="mt-1 text-slate-500" x-show="s.pending">{{ t("outbox.pending_help") }}</p>
+            <p class="mt-1 text-amber-800" x-show="s.login">{{ t("outbox.login_help") }}</p>
+            <ul class="mt-3 max-h-72 space-y-2 overflow-y-auto">
+              <template x-for="e in s.items" :key="e.id">
+                <li class="rounded-xl bg-slate-50 p-3">
+                  <p class="flex justify-between gap-2"><span class="min-w-0 break-all font-mono text-xs" x-text="e.ref"></span><span class="shrink-0 whitespace-nowrap font-semibold tabular-nums" x-text="rp(e.total)"></span></p>
+                  <template x-if="e.status === 'failed'">
+                    <div>
+                      <p class="mt-1 text-rose-700" x-text="e.error"></p>
+                      <div class="mt-2 flex gap-2">
+                        <button type="button" class="btn-secondary px-3 py-1 text-xs" @click="again(e.id)">{{ t("outbox.retry") }}</button>
+                        <button type="button" class="btn-ghost px-3 py-1 text-xs text-rose-700" @click="drop(e.id)">{{ t("outbox.discard") }}</button>
+                      </div>
+                    </div>
+                  </template>
+                </li>
+              </template>
+            </ul>
+          </div>
         </div>
         <span class="chip-slate hidden sm:inline-flex">{{ branch.code }}</span>
         <a href="/shifts/{{ shift.id }}" class="btn-secondary px-3" aria-label="{{ t('shift.title') }}">{{ icon("clock") }}<span class="max-lg:sr-only">{{ t("shift.title") }}</span></a>
@@ -166,24 +196,66 @@
     </div>
   </div>
 
+  <div id="offline-receipt">
+    <template x-if="done && done.offline">
+      <div x-data="{ f: (n) => new Intl.NumberFormat('id-ID').format(n || 0) }">
+        <p style="text-align:center;font-weight:700" x-text="done.receipt.store"></p>
+        <p style="text-align:center" x-text="done.receipt.branch"></p>
+        <p style="text-align:center;white-space:pre-line" x-show="done.receipt.address" x-text="done.receipt.address"></p>
+        <p style="text-align:center;white-space:pre-line" x-show="done.receipt.header" x-text="done.receipt.header"></p>
+        <hr style="border-top:1px dashed #000">
+        <p x-text="done.receipt.receipt_no"></p>
+        <p style="display:flex;justify-content:space-between"><span x-text="done.receipt.time"></span><span x-text="done.receipt.cashier"></span></p>
+        <p style="text-align:center;font-weight:700" x-text="done.receipt.offline_note"></p>
+        <hr style="border-top:1px dashed #000">
+        <template x-for="l in done.receipt.lines"><div>
+          <p x-text="l.name"></p>
+          <p style="display:flex;justify-content:space-between;padding-left:6px"><span x-text="l.qty + ' × ' + f(l.price)"></span><span x-text="f(l.total + l.discount)"></span></p>
+          <p style="display:flex;justify-content:space-between;padding-left:6px" x-show="l.discount"><span>{{ t("pos.discount") }}</span><span x-text="'−' + f(l.discount)"></span></p>
+        </div></template>
+        <hr style="border-top:1px dashed #000">
+        <p style="display:flex;justify-content:space-between"><span>{{ t("pos.subtotal") }}</span><span x-text="f(done.receipt.subtotal)"></span></p>
+        <p style="display:flex;justify-content:space-between" x-show="done.receipt.order_discount"><span>{{ t("pos.order_discount") }}</span><span x-text="'−' + f(done.receipt.order_discount)"></span></p>
+        <p style="display:flex;justify-content:space-between" x-show="done.receipt.tax_label"><span x-text="done.receipt.tax_label"></span><span x-text="f(done.receipt.tax)"></span></p>
+        <p style="display:flex;justify-content:space-between;font-weight:700"><span>{{ t("pos.total")|upper }}</span><span x-text="f(done.receipt.total)"></span></p>
+        <template x-for="p in done.receipt.payments"><p style="display:flex;justify-content:space-between"><span x-text="p.label"></span><span x-text="f(p.tendered || p.amount)"></span></p></template>
+        <p style="display:flex;justify-content:space-between" x-show="done.receipt.change"><span>{{ t("pos.change") }}</span><span x-text="f(done.receipt.change)"></span></p>
+        <hr style="border-top:1px dashed #000">
+        <p style="text-align:center;white-space:pre-line" x-show="done.receipt.footer" x-text="done.receipt.footer"></p>
+      </div>
+    </template>
+  </div>
+
   {# ── Done ── #}
   <div class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" x-show="done" x-cloak x-transition.opacity role="dialog" aria-modal="true" aria-labelledby="done-title">
     <div class="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
       <div class="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-emerald-700">{{ icon("check-circle", "h-8 w-8") }}</div>
       <h2 id="done-title" class="text-lg font-bold text-slate-900">{{ t("pos.done") }}</h2>
-      <p class="font-mono text-sm text-slate-500" x-text="done && done.receipt_no"></p>
+      <p class="font-mono text-sm text-slate-500" x-text="done && done.receipt_no" data-testid="done-receipt-no"></p>
+      <p class="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900" x-show="done && done.offline">{{ icon("signal-slash", "inline h-5 w-5") }} {{ t("pos.saved_offline") }}</p>
       <dl class="mt-4 space-y-1 text-left tabular-nums">
         <div class="flex justify-between"><dt>{{ t("pos.total") }}</dt><dd class="font-semibold" x-text="done && rp(done.total)"></dd></div>
         <div class="flex justify-between text-2xl font-bold text-emerald-700" x-show="done && done.change > 0"><dt>{{ t("pos.change") }}</dt><dd x-text="done && rp(done.change)"></dd></div>
       </dl>
       <div class="mt-6 grid gap-2">
         <button type="button" class="btn-secondary" @click="printDirect()">{{ icon("printer") }}{{ t("receipt.print_device") }}</button>
-        <a class="btn-secondary" :href="done && (done.receipt_url + '?print=1')" target="_blank" rel="noopener">{{ icon("document-text") }}{{ t("receipt.print_browser") }}</a>
+        <a class="btn-secondary" x-show="done && !done.offline" :href="done && (done.receipt_url + '?print=1')" target="_blank" rel="noopener">{{ icon("document-text") }}{{ t("receipt.print_browser") }}</a>
+        <button type="button" class="btn-secondary" x-show="done && done.offline" @click="window.print()">{{ icon("document-text") }}{{ t("receipt.print_browser") }}</button>
         <button type="button" class="btn-primary min-h-[52px] text-base" @click="done = null" x-ref="next">{{ t("pos.next_sale") }}</button>
       </div>
     </div>
   </div>
 </div>
+{# Offline receipt for the browser's print dialog (online sales use /sales/<id>/receipt). #}
+<style>
+  #offline-receipt { display: none; }
+  @media print {
+    @page { size: 58mm auto; margin: 0; }
+    body * { visibility: hidden !important; }
+    #offline-receipt, #offline-receipt * { visibility: visible !important; }
+    #offline-receipt { display: block; position: absolute; left: 0; top: 0; width: 58mm; padding: 2mm; font: 11px/1.35 ui-monospace, monospace; color: #000; }
+  }
+</style>
 <script src="{{ asset('js/escpos.js') }}" defer></script>
 <script src="{{ asset('js/pos.js') }}"></script>
 {% endblock %}

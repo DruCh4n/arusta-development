@@ -30,9 +30,13 @@ def pos_page(ctx: Ctx = Depends(user_ctx)):
     data = {
         "items": [i.__dict__ for i in items],
         "categories": [{"id": str(x.id), "name": x.name} for x in cats],
-        "tax": {"mode": c.tax_mode, "rate": str(c.tax_rate), "label": pos.taxmod.label(c.tax_name, c.tax_rate)},
+        "tax": {"mode": c.tax_mode, "rate": str(c.tax_rate), "name": c.tax_name,
+                "label": pos.taxmod.label(c.tax_name, c.tax_rate)},
         "qris": f"/qris?v={c.qris_version}" if c.qris_version else "",
         "shift": str(shift.id),
+        # For sales made offline: the temporary number and a receipt printed on the tablet.
+        "branch": {"code": branch.code, "name": branch.name, "address": branch.address or ""},
+        "receipt": {"store": c.name, "header": c.receipt_header, "footer": c.receipt_footer, "cashier": ctx.actor.name},
     }
     return render(ctx, "pos/index.html", shift=shift, branch=branch, pos_data=data)
 
@@ -118,7 +122,7 @@ async def shift_close(shift_id: uuid.UUID, request: Request, ctx: Ctx = Depends(
 
 # ── Sales ─────────────────────────────────────────────────────────────────
 @router.get("/sales")
-def sales_page(day: str = "", branch: str = "", ctx: Ctx = Depends(user_ctx)):
+def sales_page(day: str = "", branch: str = "", flagged: str = "", ctx: Ctx = Depends(user_ctx)):
     ctx.actor.require("owner", "manager")
     try:
         d = date.fromisoformat(day) if day else today_wib()
@@ -126,10 +130,13 @@ def sales_page(day: str = "", branch: str = "", ctx: Ctx = Depends(user_ctx)):
         d = today_wib()
     mine = branches.visible(ctx.db, ctx.actor)
     bid = next((b.id for b in mine if str(b.id) == branch), None)
-    rows = pos.sales_list(ctx.db, ctx.actor, d, branch_id=bid)
+    flags = pos.flagged(ctx.db, ctx.actor, branch_id=bid)
+    show_flagged = flagged == "1"
+    rows = flags if show_flagged else pos.sales_list(ctx.db, ctx.actor, d, branch_id=bid)
     done = [s for s, _, _ in rows if s.status == "completed"]
     return render(ctx, "pos/sales.html", rows=rows, day=d, branches=mine, branch=branch if bid else "",
-                  total=sum(s.total for s in done), count=len(done))
+                  total=sum(s.total for s in done), count=len(done), flag_count=len(flags), show_flagged=show_flagged,
+                  flag_days=pos.FLAG_DAYS)
 
 
 @router.get("/sales/{sale_id}")

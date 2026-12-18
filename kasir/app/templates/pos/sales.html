@@ -5,8 +5,16 @@
 {% call page_header(t("sale.title")) %}
   <a href="/shifts" class="btn-secondary">{{ icon("clock") }}{{ t("shift.history") }}</a>
 {% endcall %}
+{% if flag_count or show_flagged %}
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200" role="status">
+  <span>{{ icon("exclamation-triangle", "inline h-5 w-5") }} {{ t("sale.flagged_banner", n=flag_count, days=flag_days) }}</span>
+  {% if show_flagged %}<a class="btn-secondary" href="/sales?day={{ day.isoformat() }}{% if branch %}&branch={{ branch }}{% endif %}">{{ t("sale.show_day") }}</a>
+  {% else %}<a class="btn-secondary" href="/sales?flagged=1{% if branch %}&branch={{ branch }}{% endif %}">{{ t("sale.show_flagged") }}</a>{% endif %}
+</div>
+{% endif %}
 <form method="get" class="mb-4 flex flex-wrap items-end gap-3">
-  <div><label class="label" for="day">{{ t("sale.day") }}</label><input class="input" type="date" id="day" name="day" value="{{ day.isoformat() }}" onchange="this.form.submit()"></div>
+  {% if show_flagged %}<input type="hidden" name="flagged" value="1">{% else %}
+  <div><label class="label" for="day">{{ t("sale.day") }}</label><input class="input" type="date" id="day" name="day" value="{{ day.isoformat() }}" onchange="this.form.submit()"></div>{% endif %}
   {% if branches|length > 1 %}
   <div><label class="label" for="branch">{{ t("menu.branch") }}</label>
     <select class="input" id="branch" name="branch" onchange="this.form.submit()"><option value="">{{ t("menu.all") }}</option>
