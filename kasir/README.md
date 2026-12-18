@@ -16,8 +16,9 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 4 · Stock documents: receive, transfer, waste, count (opname); on hand, movement history, dashboard low stock | ✅ |
 | 5 · Offline POS: service worker, IndexedDB outbox, sync every 15 s, temporary receipt numbers, price-change flags, online/offline badge | ✅ |
 | 6 · Attendance: selfie + GPS clock-in, rotating branch QR, weekly schedules, today's board, monthly recap + CSV, manual entries | ✅ |
-| 7 · Reports & dashboard charts | next |
-| 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
+| 7 · Reports & dashboard: KPIs vs previous period, daily / branch / payment / hour charts, day × hour heatmap, best sellers, CSV | ✅ |
+| 8 · Sign-up, plans, trial, invoices, platform admin, support mode | next |
+| 9 · Optical · 10 · Demo, phone tunnel, docs | later |
 
 ## How it is put together
 
@@ -57,6 +58,13 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   Late = first clock-in after schedule start + the company's grace minutes; absent = scheduled but no clock-in by
   the end of the shift; overtime = worked minutes beyond the schedule. A shift belongs to the WIB day of its
   clock-in, so night shifts stay on one day. `/attendance/recap.csv` exports the month for payroll.
+- **Reports (`app/services/reports.py`).** Completed sales only (voids left out), grouped by WIB day and hour in
+  SQL: one grouped query per chart, so `/reports` and `/dashboard` run a fixed number of queries however many
+  sales there are (tested). A period is `[start, end)`; it is compared with the same stretch just before it, and
+  a period that includes today is compared up to the same time of day ("today so far" vs "yesterday so far").
+  Offline sales flagged `price_mismatch` are counted, with a link to review them. Managers see their branches only.
+  Charts use vendored ECharts (`static/vendor/echarts.min.js`) through `static/js/charts.js`: data sits in
+  `<script type="application/json">`, every chart has a hover tooltip, a table view and a CSV download (`/reports.csv`).
 - **Printing.** `/sales/{id}/receipt` is a 58/80 mm print page; `static/js/escpos.js` sends ESC/POS bytes to a
   thermal printer over Web Bluetooth or Web Serial (Chrome/Edge).
 - **Time:** `app/clock.py` (`now_wib`, `today_wib`, `to_wib`). **Money:** integer Rupiah, `|rupiah` filter.

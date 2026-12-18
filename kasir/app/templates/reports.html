@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% from "_kpi.html" import kpi_tile with context %}
+{% block title %}{{ t("nav.reports") }}{% endblock %}
+
+{% macro chart_card(id, title, section, height="h-72", wide=False) %}
+<section class="card p-5 {{ 'lg:col-span-2' if wide }}">
+  <div class="flex items-center justify-between gap-3">
+    <h2 class="font-semibold text-slate-900">{{ title }}</h2>
+    <a href="/reports.csv?section={{ section }}&{{ query }}" class="btn-ghost px-2 text-sm" download>{{ icon("arrow-down-tray", "h-4 w-4") }}CSV</a>
+  </div>
+  {% if id %}
+  <script type="application/json" id="{{ id }}">{{ specs[id]|tojson }}</script>
+  <div data-chart="{{ id }}" class="mt-3 {{ height }} w-full" role="img" aria-label="{{ title }}"></div>
+  {% endif %}
+  {% if id %}
+  <details class="mt-3 text-sm">
+    <summary class="cursor-pointer select-none text-sm font-medium text-brand-700 hover:underline">{{ t("rep.table_view") }}</summary>
+    <div class="mt-2 max-h-80 overflow-y-auto"><table class="w-full text-sm">{{ caller() }}</table></div>
+  </details>
+  {% else %}
+  <div class="mt-3"><table class="w-full text-sm">{{ caller() }}</table></div>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{% block content %}
+{% call page_header(t("nav.reports"), t("rep.sub", first=day_label(p.first), last=day_label(p.last))) %}{% endcall %}
+
+<div class="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3">
+  <div class="flex flex-wrap gap-2" role="group" aria-label="{{ t('rep.period') }}">
+    {% for pr in presets if pr != "custom" %}
+    <a href="/reports?preset={{ pr }}{% if branch %}&branch={{ branch.id }}{% endif %}"
+       class="whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium ring-1 transition {{ 'bg-brand-600 text-white ring-brand-600' if p.preset == pr else 'bg-white text-slate-700 ring-slate-200 hover:ring-brand-300' }}"
+       {% if p.preset == pr %}aria-current="true"{% endif %}>{{ t("rep.preset." ~ pr) }}</a>
+    {% endfor %}
+  </div>
+  <form method="get" action="/reports" class="flex flex-wrap items-end gap-2">
+    <input type="hidden" name="preset" value="custom">
+    {% if branch %}<input type="hidden" name="branch" value="{{ branch.id }}">{% endif %}
+    <label class="text-xs font-medium text-slate-500">{{ t("rep.from") }}
+      <input type="date" name="start" value="{{ p.first.isoformat() }}" class="input mt-1 w-40" required></label>
+    <label class="text-xs font-medium text-slate-500">{{ t("rep.to") }}
+      <input type="date" name="end" value="{{ p.last.isoformat() }}" class="input mt-1 w-40" required></label>
+    <button class="{{ 'btn-primary' if p.preset == 'custom' else 'btn-secondary' }}">{{ t("rep.apply") }}</button>
+  </form>
+  {% if branches|length > 1 %}
+  <form method="get" action="/reports">
+    <input type="hidden" name="preset" value="{{ p.preset }}">
+    {% if p.preset == "custom" %}<input type="hidden" name="start" value="{{ p.first.isoformat() }}"><input type="hidden" name="end" value="{{ p.last.isoformat() }}">{% endif %}
+    <label class="text-xs font-medium text-slate-500">{{ t("menu.branch") }}
+      <select name="branch" class="input mt-1 w-44" onchange="this.form.submit()">
+        <option value="">{{ t("rep.all_branches") }}</option>
+        {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if branch and branch.id == b.id }}>{{ b.name }}</option>{% endfor %}
+      </select></label>
+    <noscript><button class="btn-secondary">{{ t("rep.apply") }}</button></noscript>
+  </form>
+  {% endif %}
+</div>
+
+{% if error %}<p class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{{ error }}</p>{% endif %}
+
+<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  {{ kpi_tile(t("rep.k_sales"), k.now.sales|rupiah, changes["sales"], "banknotes") }}
+  {{ kpi_tile(t("rep.k_transactions"), k.now.transactions|dots, changes["transactions"], "receipt-percent") }}
+  {{ kpi_tile(t("rep.k_basket"), k.now.basket|rupiah, changes["basket"], "shopping-bag") }}
+  {{ kpi_tile(t("rep.k_items"), k.now.items|qty, changes["items"], "cube") }}
+</div>
+<p class="mt-2 text-xs text-slate-500">{{ t("rep.compare_partial" if p.end.date() == p.last else "rep.compare_full", n=p.days|length) }}</p>
+
+{% if k.now.flagged %}
+<a href="/sales?flagged=1" class="mt-4 flex items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200 hover:ring-amber-300">
+  {{ icon("exclamation-triangle", "h-5 w-5 shrink-0 text-amber-600") }}<span>{{ t("rep.flagged", n=k.now.flagged) }}</span></a>
+{% endif %}
+
+{% if not k.now.transactions %}
+<div class="mt-6">{{ empty_state("chart-bar", t("rep.empty"), "/pos" if actor.has("owner", "manager", "cashier") else None, t("nav.pos")) }}</div>
+{% else %}
+<div class="mt-6 grid gap-4 lg:grid-cols-2">
+  {% if p.days|length > 1 %}
+  {% call chart_card("chart-daily", t("rep.daily"), "daily", wide=True) %}
+    <thead><tr class="text-left text-slate-500"><th class="py-1 font-medium">{{ t("rep.day") }}</th><th class="py-1 text-right font-medium">{{ t("rep.sales") }}</th><th class="py-1 text-right font-medium">{{ t("rep.transactions") }}</th></tr></thead>
+    <tbody class="divide-y divide-slate-100">{% for d, s, n in daily %}<tr><td class="py-1">{{ day_label(d) }}</td><td class="py-1 text-right tabular-nums">{{ s|rupiah }}</td><td class="py-1 text-right tabular-nums">{{ n }}</td></tr>{% endfor %}</tbody>
+  {% endcall %}
+  {% endif %}
+
+  {% if by_branch %}
+  {% call chart_card("chart-branch", t("rep.by_branch"), "branch", height="h-56") %}
+    <thead><tr class="text-left text-slate-500"><th class="py-1 font-medium">{{ t("menu.branch") }}</th><th class="py-1 text-right font-medium">{{ t("rep.sales") }}</th><th class="py-1 text-right font-medium">{{ t("rep.transactions") }}</th></tr></thead>
+    <tbody class="divide-y divide-slate-100">{% for b, s, n in by_branch %}<tr><td class="py-1">{{ b.name }}</td><td class="py-1 text-right tabular-nums">{{ s|rupiah }}</td><td class="py-1 text-right tabular-nums">{{ n }}</td></tr>{% endfor %}</tbody>
+  {% endcall %}
+  {% endif %}
+
+  {% call chart_card("chart-method", t("rep.by_method"), "method", height="h-56") %}
+    <thead><tr class="text-left text-slate-500"><th class="py-1 font-medium">{{ t("sale.payment") }}</th><th class="py-1 text-right font-medium">{{ t("rep.sales") }}</th><th class="py-1 text-right font-medium">{{ t("rep.transactions") }}</th></tr></thead>
+    <tbody class="divide-y divide-slate-100">{% for m, s, n in by_method %}<tr><td class="py-1">{{ t("pay." ~ m) }}</td><td class="py-1 text-right tabular-nums">{{ s|rupiah }}</td><td class="py-1 text-right tabular-nums">{{ n }}</td></tr>{% endfor %}</tbody>
+  {% endcall %}
+
+  {% call chart_card("chart-hour", t("rep.by_hour"), "hour", wide=by_branch|length > 0) %}
+    <thead><tr class="text-left text-slate-500"><th class="py-1 font-medium">{{ t("rep.hour") }}</th><th class="py-1 text-right font-medium">{{ t("rep.sales") }}</th><th class="py-1 text-right font-medium">{{ t("rep.transactions") }}</th></tr></thead>
+    <tbody class="divide-y divide-slate-100">{% for h, s, n in hours if n %}<tr><td class="py-1">{{ "%02d:00"|format(h) }}</td><td class="py-1 text-right tabular-nums">{{ s|rupiah }}</td><td class="py-1 text-right tabular-nums">{{ n }}</td></tr>{% endfor %}</tbody>
+  {% endcall %}
+
+  {% if p.days|length > 1 %}
+  <section class="card p-5 lg:col-span-2">
+    <h2 class="font-semibold text-slate-900">{{ t("rep.heat") }}</h2>
+    <p class="mt-1 text-sm text-slate-500">{{ t("rep.heat_help") }}</p>
+    <script type="application/json" id="chart-heat">{{ specs["chart-heat"]|tojson }}</script>
+    <div data-chart="chart-heat" class="mt-3 h-72 w-full" role="img" aria-label="{{ t('rep.heat') }}"></div>
+    <details class="mt-3 text-sm">
+      <summary class="cursor-pointer select-none font-medium text-brand-700 hover:underline">{{ t("rep.table_view") }}</summary>
+      <div class="mt-2 overflow-x-auto"><table class="text-xs tabular-nums">
+        <thead><tr class="text-slate-500"><th></th>{% for h in range(24) %}<th class="px-1 font-medium">{{ "%02d"|format(h) }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in grid %}<tr><th class="pr-2 text-left font-medium text-slate-500">{{ t("day." ~ loop.index0) }}</th>{% for v in row %}<td class="px-1 text-right">{{ (v / 1000)|round|int|dots if v else "·" }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table><p class="mt-1 text-xs text-slate-500">{{ t("rep.heat_unit") }}</p></div>
+    </details>
+  </section>
+  {% endif %}
+
+  {% call chart_card(None, t("rep.top"), "products", wide=True) %}
+    <thead><tr class="text-left text-slate-500"><th class="py-1 font-medium">{{ t("product.name") }}</th><th class="py-1 text-right font-medium">{{ t("rep.qty") }}</th><th class="py-1 text-right font-medium">{{ t("rep.sales") }}</th></tr></thead>
+    <tbody class="divide-y divide-slate-100">{% for name, unit, q, s in top %}<tr><td class="py-1.5 font-medium text-slate-900">{{ loop.index }}. {{ name }}</td><td class="py-1.5 text-right tabular-nums">{{ q|qty }} {{ unit }}</td><td class="py-1.5 text-right tabular-nums">{{ s|rupiah }}</td></tr>{% endfor %}</tbody>
+  {% endcall %}
+</div>
+{% endif %}
+<script src="{{ asset('vendor/echarts.min.js') }}"></script>
+<script src="{{ asset('js/charts.js') }}"></script>
+{% endblock %}

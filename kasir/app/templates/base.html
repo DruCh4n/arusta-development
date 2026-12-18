@@ -40,6 +40,7 @@
       {{ nav("/attendance", "finger-print", t("nav.attendance")) }}
       {% if role in ("owner", "manager") %}
         {{ section(t("nav.business")) }}
+        {{ nav("/reports", "chart-bar", t("nav.reports")) }}
         {{ nav("/sales", "receipt-percent", t("nav.sales")) }}
         {{ nav("/shifts", "clock", t("nav.shifts")) }}
         {{ nav("/stock", "archive-box", t("nav.stock")) }}

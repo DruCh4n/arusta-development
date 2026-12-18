@@ -1,10 +1,43 @@
 {% extends "base.html" %}
 {% from "macros.html" import page_header with context %}
+{% from "_kpi.html" import kpi_tile with context %}
 {% block title %}{{ t("nav.dashboard") }}{% endblock %}
 {% block content %}
 {% call page_header(t("dash.hello", name=actor.name), t("dash.subtitle", company=company.name)) %}{% endcall %}
 {% if actor.has("owner", "manager") %}
+{% if sales %}{% set k = sales.kpis %}{% set ch = k.changes() %}
+<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+  <h2 class="font-semibold text-slate-900">{{ t("dash.today", time=now.strftime("%H:%M")) }}</h2>
+  <a href="/reports?preset=today" class="text-sm font-medium text-brand-700 hover:underline">{{ t("dash.see_reports") }} →</a>
+</div>
 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  {{ kpi_tile(t("rep.k_sales"), k.now.sales|rupiah, ch["sales"], "banknotes", "/reports?preset=today") }}
+  {{ kpi_tile(t("rep.k_transactions"), k.now.transactions|dots, ch["transactions"], "receipt-percent", "/sales") }}
+  {{ kpi_tile(t("rep.k_basket"), k.now.basket|rupiah, ch["basket"], "shopping-bag") }}
+  {{ kpi_tile(t("rep.k_items"), k.now.items|qty, ch["items"], "cube") }}
+</div>
+<p class="mt-2 text-xs text-slate-500">{{ t("dash.today_note") }}</p>
+{% if k.now.flagged %}
+<a href="/sales?flagged=1" class="mt-3 flex items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200 hover:ring-amber-300">
+  {{ icon("exclamation-triangle", "h-5 w-5 shrink-0 text-amber-600") }}<span>{{ t("rep.flagged", n=k.now.flagged) }}</span></a>
+{% endif %}
+<section class="card mt-6 p-5">
+  <div class="flex items-center justify-between gap-3">
+    <h2 class="font-semibold text-slate-900">{{ t("dash.trend") }}</h2>
+    <a href="/reports?preset=30d" class="text-sm font-medium text-brand-700 hover:underline">{{ t("nav.reports") }} →</a>
+  </div>
+  <script type="application/json" id="chart-trend">{{ trend_spec|tojson }}</script>
+  <div data-chart="chart-trend" class="mt-3 h-64 w-full" role="img" aria-label="{{ t('dash.trend') }}"></div>
+  <details class="mt-3 text-sm">
+    <summary class="cursor-pointer select-none font-medium text-brand-700 hover:underline">{{ t("rep.table_view") }}</summary>
+    <div class="mt-2 max-h-72 overflow-y-auto"><table class="w-full text-sm">
+      <thead><tr class="text-left text-slate-500"><th class="py-1 font-medium">{{ t("rep.day") }}</th><th class="py-1 text-right font-medium">{{ t("rep.sales") }}</th><th class="py-1 text-right font-medium">{{ t("rep.transactions") }}</th></tr></thead>
+      <tbody class="divide-y divide-slate-100">{% for d, s, n in sales.trend|reverse %}<tr><td class="py-1">{{ trend_spec.labels[loop.revindex0] }}</td><td class="py-1 text-right tabular-nums">{{ s|rupiah }}</td><td class="py-1 text-right tabular-nums">{{ n }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+</section>
+{% endif %}
+<div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
   <div class="card p-5">
     <div class="flex items-center justify-between"><p class="text-sm font-medium text-slate-500">{{ t("dash.branches") }}</p>
       <span class="rounded-xl bg-brand-50 p-2 text-brand-600">{{ icon("building-storefront") }}</span></div>
@@ -51,10 +84,10 @@
     <li><a href="/users" class="flex items-center gap-3 text-slate-700 hover:text-brand-700">
       <span class="grid h-8 w-8 place-items-center rounded-full {{ 'bg-emerald-100 text-emerald-700' if n_users > 1 else 'bg-slate-100 text-slate-500' }}">{{ icon("check" if n_users > 1 else "user-plus", "h-4 w-4") }}</span>{{ t("dash.step_users") }}</a></li>
   </ul>
-  <p class="mt-6 rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-800">{{ t("dash.coming") }}</p>
 </div>
 {% else %}
 <div class="card p-8 text-center text-slate-600">{{ icon("finger-print", "mx-auto h-10 w-10 text-brand-500") }}<p class="mt-3">{{ t("dash.staff_hint") }}</p>
   <a href="/attendance" class="btn-primary mt-4">{{ icon("finger-print") }}{{ t("nav.attendance") }}</a></div>
 {% endif %}
+{% if sales %}<script src="{{ asset('vendor/echarts.min.js') }}"></script><script src="{{ asset('js/charts.js') }}"></script>{% endif %}
 {% endblock %}
