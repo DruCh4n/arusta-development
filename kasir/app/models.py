@@ -1,9 +1,9 @@
 """ORM models. The schema itself lives in the Alembic migrations (raw SQL, with RLS)."""
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, ForeignKeyConstraint, Numeric, String, Text
+from sqlalchemy import BigInteger, ForeignKeyConstraint, Identity, Numeric, String, Text, text
 from sqlalchemy.dialects.postgresql import CITEXT, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -42,6 +42,8 @@ class Branch(Base):
     lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     radius_m: Mapped[int] = mapped_column(default=100)
     active: Mapped[bool] = mapped_column(default=True)
+    qr_secret: Mapped[bytes] = mapped_column(server_default=text("uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid())"),
+                                             deferred=True)  # rotating attendance QR key; never shown
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
 
 
@@ -310,3 +312,45 @@ class StockDocumentLine(Base):
     @property
     def difference(self) -> Decimal | None:
         return None if self.counted_qty is None else self.counted_qty - self.system_qty
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    day: Mapped[date]
+    start_time: Mapped[time]
+    end_time: Mapped[time]
+    updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
+
+class AttendancePhoto(Base):
+    __tablename__ = "attendance_photos"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    content_type: Mapped[str]
+    data: Mapped[bytes] = mapped_column(deferred=True)
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class AttendanceLog(Base):
+    __tablename__ = "attendance_logs"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str]
+    method: Mapped[str]
+    at: Mapped[datetime] = mapped_column(server_default="now()")
+    lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    accuracy_m: Mapped[int | None]
+    distance_m: Mapped[int | None]
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("att.schedules") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.attendance"), t("att.week_of", day=monday.strftime("%d-%m-%Y"))) %}{% endcall %}
+{% include "attendance/_tabs.html" %}
+{% if not branch %}{{ empty_state("building-storefront", t("menu.no_branch")) }}{% else %}
+<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+  <form method="get" class="flex flex-wrap items-end gap-3"><input type="hidden" name="week" value="{{ monday.isoformat() }}">{% include "attendance/_branch_pick.html" %}</form>
+  <div class="flex items-center gap-2">
+    <a class="btn-secondary px-3" href="?branch={{ branch.id }}&week={{ (days[0] - (days[1] - days[0]) * 7).isoformat() }}" aria-label="{{ t('att.prev_week') }}">{{ icon("chevron-left") }}</a>
+    <a class="btn-secondary" href="?branch={{ branch.id }}">{{ t("att.this_week") }}</a>
+    <a class="btn-secondary px-3" href="?branch={{ branch.id }}&week={{ (days[-1] + (days[1] - days[0])).isoformat() }}" aria-label="{{ t('att.next_week') }}">{{ icon("chevron-right") }}</a>
+  </div>
+</div>
+{% if not people %}{{ empty_state("users", t("att.no_people"), "/users", t("nav.users")) }}{% else %}
+<form method="post" action="/attendance/schedules" class="space-y-4" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="branch_id" value="{{ branch.id }}">
+  <input type="hidden" name="week" value="{{ monday.isoformat() }}">
+  {% if errors %}<p class="rounded-xl bg-rose-50 p-3 text-sm text-rose-800" role="alert">{{ t("att.schedule_errors") }}</p>{% endif %}
+  <p class="text-sm text-slate-500">{{ t("att.schedule_help") }}</p>
+  <div class="card overflow-x-auto">
+    <table class="w-full min-w-[60rem] text-sm">
+      <thead><tr class="text-left text-xs uppercase tracking-wide text-slate-500">
+        <th class="sticky left-0 bg-white px-4 py-3">{{ t("user.name") }}</th>
+        {% for d in days %}<th class="px-2 py-3 {{ 'text-brand-700' if d == today }}">{{ t("day." ~ d.weekday()) }}<br><span class="font-normal normal-case">{{ d.strftime("%d-%m") }}</span></th>{% endfor %}
+      </tr></thead>
+      <tbody class="divide-y divide-slate-100">
+      {% for u in people %}
+        <tr>
+          <td class="sticky left-0 bg-white px-4 py-2 font-semibold text-slate-900">{{ u.name }}<br><span class="text-xs font-normal text-slate-500">{{ t("role." ~ u.role) }}</span></td>
+          {% for d in days %}
+            {% set key = u.id|string ~ "_" ~ d.isoformat() %}{% set s = existing.get((u.id, d)) %}
+            {% set other = s and s.branch_id != branch.id %}
+            <td class="px-1 py-2 align-top">
+              <div class="flex flex-col gap-1 rounded-xl p-1 {{ 'bg-rose-50 ring-1 ring-rose-300' if errors.get(key) else ('bg-brand-50/50' if s and not other else '') }}">
+                <input class="input h-9 px-2 text-center text-sm tabular-nums" name="s_{{ key }}" inputmode="numeric" placeholder="--:--" maxlength="5" aria-label="{{ u.name }} {{ d.strftime('%d-%m') }} {{ t('att.start') }}"
+                       value="{{ values.get('s_' ~ key, '') if values else (s.start_time.strftime('%H:%M') if s and not other else '') }}" {{ "disabled" if other }}>
+                <input class="input h-9 px-2 text-center text-sm tabular-nums" name="e_{{ key }}" inputmode="numeric" placeholder="--:--" maxlength="5" aria-label="{{ u.name }} {{ d.strftime('%d-%m') }} {{ t('att.end') }}"
+                       value="{{ values.get('e_' ~ key, '') if values else (s.end_time.strftime('%H:%M') if s and not other else '') }}" {{ "disabled" if other }}>
+                {% if other %}<span class="text-center text-xs text-slate-500">{{ t("att.other_branch") }}</span>{% endif %}
+              </div>
+            </td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="flex flex-wrap justify-end gap-2">
+    <button class="btn-secondary" name="action" value="copy" data-busy="{{ t('common.saving') }}">{{ icon("arrow-path") }}{{ t("att.copy_week") }}</button>
+    <button class="btn-primary" name="action" value="save" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </div>
+</form>
+{% endif %}{% endif %}
+{% endblock %}

@@ -1,0 +1,6 @@
+{# Previous / next month links. Needs month, prev_month, next_month (dates) and base (url ending in ? or &). #}
+<div class="flex items-center gap-2">
+  <a class="btn-secondary px-3" href="{{ base }}month={{ prev_month.strftime('%Y-%m') }}" aria-label="{{ t('att.prev_month') }}">{{ icon("chevron-left") }}</a>
+  <span class="min-w-[9rem] text-center font-semibold text-slate-900">{{ t("month." ~ month.month) }} {{ month.year }}</span>
+  <a class="btn-secondary px-3" href="{{ base }}month={{ next_month.strftime('%Y-%m') }}" aria-label="{{ t('att.next_month') }}">{{ icon("chevron-right") }}</a>
+</div>

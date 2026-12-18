@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("att.qr_tablet") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.attendance"), branch.name if branch else None) %}{% endcall %}
+{% include "attendance/_tabs.html" %}
+{% if not branch %}{{ empty_state("building-storefront", t("menu.no_branch")) }}{% else %}
+<script type="application/json" id="att-data">{{ {"branch": branch.id|string}|tojson }}</script>
+{% if branches|length > 1 %}
+<form method="get" class="mb-4"><label class="label" for="branch">{{ t("menu.branch") }}</label>
+  <select class="input w-64" id="branch" name="branch" onchange="this.form.submit()">{% for b in branches %}<option value="{{ b.id }}" {{ "selected" if b.id == branch.id }}>{{ b.name }}</option>{% endfor %}</select></form>
+{% endif %}
+<section class="card mx-auto max-w-xl p-6 text-center" x-data="qrTablet()">
+  <h2 class="text-xl font-bold text-slate-900">{{ t("att.qr_title", branch=branch.name) }}</h2>
+  <p class="mt-1 text-slate-500">{{ t("att.qr_steps") }}</p>
+  <div class="mx-auto mt-5 aspect-square w-full max-w-[min(26rem,60dvh)] rounded-2xl bg-white p-2 ring-1 ring-slate-200 [&>svg]:h-full [&>svg]:w-full" x-ref="qr" data-testid="qr" role="img" aria-label="{{ t('att.qr_tablet') }}"></div>
+  <p class="mt-4 text-sm text-slate-500" x-show="!error"><span x-text="left"></span> {{ t("att.qr_seconds") }}</p>
+  <p class="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800" x-show="error" x-cloak>{{ t("att.qr_offline") }}</p>
+</section>
+<script src="{{ asset('vendor/qrcode.js') }}"></script>
+<script src="{{ asset('js/attendance.js') }}"></script>
+{% endif %}
+{% endblock %}

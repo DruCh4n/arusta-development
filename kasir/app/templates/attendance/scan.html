@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header with context %}
+{% block title %}{{ t("nav.attendance") }}{% endblock %}
+{% block content %}
+<section class="card mx-auto mt-4 max-w-md p-6 text-center">
+  <div class="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-brand-50 text-brand-700">{{ icon("qr-code", "h-8 w-8") }}</div>
+  {% if blocked %}
+    <p class="text-amber-900">{{ t("att.support_blocked") }}</p>
+  {% elif not branch %}
+    <h1 class="text-lg font-bold text-slate-900">{{ t("att.scan_bad") }}</h1>
+    <a href="/attendance" class="btn-secondary mt-4">{{ t("common.back") }}</a>
+  {% else %}
+    <h1 class="text-lg font-bold text-slate-900">{{ branch.name }}</h1>
+    <p class="mt-1 text-slate-500">{{ actor.name }}</p>
+    <form method="post" action="/attendance/scan" class="mt-6">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="branch_id" value="{{ branch.id }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="kind" value="{{ next_kind }}">
+      <button class="btn-primary min-h-[60px] w-full text-lg" data-busy="{{ t('common.saving') }}">{{ icon("finger-print", "h-6 w-6") }}{% if next_kind == "in" %}{{ t("att.clock_in") }}{% else %}{{ t("att.clock_out") }}{% endif %}</button>
+    </form>
+    <p class="mt-3 text-xs text-slate-500">{{ t("att.scan_hurry") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

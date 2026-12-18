@@ -1,0 +1,7 @@
+{# Branch dropdown that reloads the page. Needs branches, branch; optional extra hidden fields via `keep` dict and `allow_all`. #}
+{% if branches|length > 1 or allow_all %}
+<div><label class="label" for="branch">{{ t("menu.branch") }}</label>
+  <select class="input" id="branch" name="branch" onchange="this.form.submit()">
+    {% if allow_all %}<option value="">{{ t("menu.all") }}</option>{% endif %}
+    {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if branch and b.id == branch.id }}>{{ b.name }}</option>{% endfor %}</select></div>
+{% endif %}

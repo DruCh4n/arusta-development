@@ -1,0 +1,9 @@
+{# One status chip. Needs `r` (a DayRow). #}
+{%- if r.is_in %}<span class="chip-emerald">{{ t("att.status_in") }}</span>{% endif -%}
+{%- set lm = r.late_minutes -%}
+{%- if r.status == "late" %} <span class="chip-amber">{{ t("att.status_late", n=(t("att.dur_hm", h=lm // 60, m=lm % 60) if lm >= 60 else t("att.dur_m", m=lm))) }}</span>
+{%- elif r.status == "present" and not r.is_in %} <span class="chip-emerald">{{ t("att.status_present") }}</span>
+{%- elif r.status == "missing" %} <span class="chip-rose">{{ t("att.status_missing") }}</span>
+{%- elif r.status == "absent" %} <span class="chip-rose">{{ t("att.status_absent") }}</span>
+{%- elif r.status == "upcoming" %} <span class="chip-slate">{{ t("att.status_upcoming") }}</span>{% endif -%}
+{%- if r.overtime_minutes %} <span class="chip-violet">{{ t("att.overtime_chip", h=(r.overtime_minutes // 60), m=(r.overtime_minutes % 60)) }}</span>{% endif -%}

@@ -1,0 +1,30 @@
+{# A month of days for one person. Needs rows (DayRow list), branch_map. #}
+{% if rows %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("att.day") }}</th><th>{{ t("att.schedule") }}</th><th>{{ t("att.in") }}</th><th>{{ t("att.out") }}</th><th class="text-right">{{ t("att.hours") }}</th><th>{{ t("att.status") }}</th><th><span class="sr-only">{{ t("att.details") }}</span></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td data-label="{{ t('att.day') }}" class="font-semibold text-slate-900">{{ t("day." ~ r.day.weekday()) }} {{ r.day.strftime("%d-%m") }}</td>
+        <td data-label="{{ t('att.schedule') }}" class="tabular-nums text-slate-600">{% if r.schedule %}{{ r.schedule.start_time.strftime("%H:%M") }}–{{ r.schedule.end_time.strftime("%H:%M") }}{% if branch_map.get(r.schedule.branch_id) %} <span class="text-xs text-slate-400">{{ branch_map[r.schedule.branch_id].code }}</span>{% endif %}{% else %}—{% endif %}</td>
+        <td data-label="{{ t('att.in') }}" class="tabular-nums">{{ r.first_in.strftime("%H:%M") if r.first_in else "—" }}</td>
+        <td data-label="{{ t('att.out') }}" class="tabular-nums">{{ r.last_out.strftime("%H:%M") if r.last_out else "—" }}</td>
+        <td data-label="{{ t('att.hours') }}" class="text-right tabular-nums">{{ "%d:%02d"|format(r.minutes // 60, r.minutes % 60) if r.minutes else "—" }}</td>
+        <td data-label="{{ t('att.status') }}">{% include "attendance/_status.html" %}</td>
+        <td data-label="{{ t('att.details') }}">
+          <div class="flex flex-wrap gap-1">
+          {% for lg in r.logs %}
+            {% set label = t("att.in") if lg.kind == "in" else t("att.out") %}
+            {% if lg.photo_id %}<a href="/attendance/photos/{{ lg.photo_id }}" target="_blank" rel="noopener" class="chip-slate" title="{{ lg.distance_m }} m">{{ icon("camera", "h-4 w-4") }}{{ label }} {{ lg.at|wib("%H:%M") }}</a>
+            {% elif lg.method == "qr" %}<span class="chip-slate">{{ icon("qr-code", "h-4 w-4") }}{{ label }} {{ lg.at|wib("%H:%M") }}</span>
+            {% else %}<span class="chip-sky" title="{{ lg.reason }}">{{ icon("pencil-square", "h-4 w-4") }}{{ label }} {{ lg.at|wib("%H:%M") }}</span>{% endif %}
+          {% endfor %}
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}{{ empty_state("calendar-days", t("att.month_empty")) }}{% endif %}

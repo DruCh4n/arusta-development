@@ -37,6 +37,7 @@
         {{ nav("/pos", "shopping-cart", t("nav.pos")) }}
         {{ nav("/menu", "book-open", t("nav.menu")) }}
       {% endif %}
+      {{ nav("/attendance", "finger-print", t("nav.attendance")) }}
       {% if role in ("owner", "manager") %}
         {{ section(t("nav.business")) }}
         {{ nav("/sales", "receipt-percent", t("nav.sales")) }}

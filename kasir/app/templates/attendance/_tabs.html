@@ -1,0 +1,11 @@
+{# Tabs for the attendance pages. Needs `tab`. Managers see all; cashiers see their own page and the branch QR. #}
+{% set items = [("me", "/attendance", t("att.me"))] %}
+{% if actor.has("owner", "manager") %}{% set items = items + [("board", "/attendance/board", t("att.board")), ("schedules", "/attendance/schedules", t("att.schedules")), ("recap", "/attendance/recap", t("att.recap"))] %}{% endif %}
+{% if actor.has("owner", "manager", "cashier") %}{% set items = items + [("qr", "/attendance/qr", t("att.qr_tablet"))] %}{% endif %}
+{% if items|length > 1 %}
+<nav class="mb-5 flex gap-1 overflow-x-auto border-b border-slate-200" aria-label="{{ t('nav.attendance') }}">
+  {% for key, href, label in items %}
+  <a href="{{ href }}" class="-mb-px flex min-h-[44px] shrink-0 items-center border-b-2 px-4 text-sm font-semibold {{ 'border-brand-600 text-brand-700' if tab == key else 'border-transparent text-slate-500 hover:text-slate-800' }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}

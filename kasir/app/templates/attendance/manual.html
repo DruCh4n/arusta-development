@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("att.manual") }}{% endblock %}
+{% block content %}
+{% call page_header(t("att.manual"), t("att.manual_help")) %}{% endcall %}
+<form method="post" action="/attendance/manual" class="card max-w-xl space-y-5 p-6" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div><label class="label" for="user_id">{{ t("user.name") }}</label>
+    <select class="{{ cls(errors, 'user_id') }}" id="user_id" name="user_id"{{ aria(errors, 'user_id') }}>
+      <option value="">—</option>
+      {% for u in people %}<option value="{{ u.id }}" {{ "selected" if values.get('user_id') == u.id|string }}>{{ u.name }} · {{ t("role." ~ u.role) }}</option>{% endfor %}</select>{{ err(errors, 'user_id') }}</div>
+  <div><label class="label" for="branch_id">{{ t("menu.branch") }}</label>
+    <select class="{{ cls(errors, 'branch_id') }}" id="branch_id" name="branch_id"{{ aria(errors, 'branch_id') }}>
+      {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if values.get('branch_id') == b.id|string }}>{{ b.name }}</option>{% endfor %}</select>{{ err(errors, 'branch_id') }}</div>
+  <fieldset><legend class="label">{{ t("att.kind") }}</legend>
+    <div class="flex gap-3">
+      {% for k in ("in", "out") %}<label class="flex min-h-[44px] items-center gap-2 rounded-xl px-4 ring-1 ring-slate-200"><input type="radio" name="kind" value="{{ k }}" class="h-5 w-5 text-brand-600" {{ "checked" if (values.get('kind') or 'in') == k }}> {{ t("att." ~ k) }}</label>{% endfor %}
+    </div>{{ err(errors, 'kind') }}</fieldset>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <div><label class="label" for="day">{{ t("att.day") }}</label><input class="{{ cls(errors, 'time') }}" type="date" id="day" name="day" value="{{ values.get('day') or '' }}"></div>
+    <div><label class="label" for="time">{{ t("att.time") }}</label><input class="{{ cls(errors, 'time') }}" type="time" id="time" name="time" value="{{ values.get('time') or '' }}"{{ aria(errors, 'time') }}>{{ err(errors, 'time') }}</div>
+  </div>
+  <div><label class="label" for="reason">{{ t("att.reason") }}</label>
+    <input class="{{ cls(errors, 'reason') }}" id="reason" name="reason" maxlength="300" value="{{ values.get('reason') or '' }}" placeholder="{{ t('att.reason_hint') }}"{{ aria(errors, 'reason') }}>{{ err(errors, 'reason') }}</div>
+  <div class="flex justify-end gap-2 border-t border-slate-100 pt-5">
+    <a href="/attendance/board" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </div>
+</form>
+{% endblock %}

@@ -15,8 +15,9 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 3 · POS online: shifts, sales, payments (cash/QRIS/transfer/card), receipts + ESC/POS printing, void, stock ledger | ✅ |
 | 4 · Stock documents: receive, transfer, waste, count (opname); on hand, movement history, dashboard low stock | ✅ |
 | 5 · Offline POS: service worker, IndexedDB outbox, sync every 15 s, temporary receipt numbers, price-change flags, online/offline badge | ✅ |
-| 6 · Attendance (selfie + GPS, rotating QR, schedules, recap) | next |
-| 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
+| 6 · Attendance: selfie + GPS clock-in, rotating branch QR, weekly schedules, today's board, monthly recap + CSV, manual entries | ✅ |
+| 7 · Reports & dashboard charts | next |
+| 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
 
 ## How it is put together
 
@@ -49,6 +50,13 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   (or tax, or the product was switched off) the sale is flagged `price_mismatch` and listed under Sales.
   Sale ids make resending safe: `tests/test_e2e_offline.py` makes 5 sales offline in Chromium and checks each
   arrives exactly once, even when a server answer is lost.
+- **Attendance (`app/services/attendance.py`).** `attendance_logs` is append-only (a trigger refuses
+  update/delete) and always uses the server's clock. Selfie + GPS: the photo goes to `attendance_photos` and the
+  phone must be within the branch radius (haversine). QR: the branch tablet shows `HMAC(branch.qr_secret, 30-s window)`;
+  the current and previous window are accepted. Managers can add a manual entry with a reason (audited).
+  Late = first clock-in after schedule start + the company's grace minutes; absent = scheduled but no clock-in by
+  the end of the shift; overtime = worked minutes beyond the schedule. A shift belongs to the WIB day of its
+  clock-in, so night shifts stay on one day. `/attendance/recap.csv` exports the month for payroll.
 - **Printing.** `/sales/{id}/receipt` is a 58/80 mm print page; `static/js/escpos.js` sends ESC/POS bytes to a
   thermal printer over Web Bluetooth or Web Serial (Chrome/Edge).
 - **Time:** `app/clock.py` (`now_wib`, `today_wib`, `to_wib`). **Money:** integer Rupiah, `|rupiah` filter.

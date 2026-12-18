@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state, role_chip with context %}
+{% block title %}{{ t("att.board") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.attendance"), t("day." ~ today.weekday()) ~ " " ~ today.strftime("%d-%m-%Y")) %}
+  <a href="/attendance/manual" class="btn-secondary">{{ icon("pencil-square") }}{{ t("att.manual") }}</a>
+{% endcall %}
+{% include "attendance/_tabs.html" %}
+{% if not branch %}{{ empty_state("building-storefront", t("menu.no_branch")) }}{% else %}
+<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+  <form method="get">{% include "attendance/_branch_pick.html" %}</form>
+  <div class="flex flex-wrap gap-2 text-sm">
+    <span class="chip-emerald">{{ t("att.status_in") }}: {{ counts["in"] }}</span>
+    <span class="chip-amber">{{ t("att.late") }}: {{ counts["late"] }}</span>
+    <span class="chip-rose">{{ t("att.status_missing") }}: {{ counts["missing"] }}</span>
+    <span class="chip-rose">{{ t("att.status_absent") }}: {{ counts["absent"] }}</span>
+  </div>
+</div>
+{% if rows %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("user.name") }}</th><th>{{ t("att.schedule") }}</th><th>{{ t("att.in") }}</th><th>{{ t("att.out") }}</th><th>{{ t("att.status") }}</th><th><span class="sr-only">{{ t("common.actions") }}</span></th></tr></thead>
+    <tbody>
+    {% for b in rows %}{% set r = b.day %}
+      <tr>
+        <td data-label="{{ t('user.name') }}"><a class="font-semibold text-brand-700 hover:underline" href="/attendance/people/{{ b.user.id }}">{{ b.user.name }}</a> {{ role_chip(b.user.role) }}</td>
+        <td data-label="{{ t('att.schedule') }}" class="tabular-nums text-slate-600">{% if r.schedule %}{{ r.schedule.start_time.strftime("%H:%M") }}–{{ r.schedule.end_time.strftime("%H:%M") }}{% else %}—{% endif %}</td>
+        <td data-label="{{ t('att.in') }}" class="tabular-nums">{% if r.first_in %}{{ r.first_in.strftime("%H:%M") }}{% for lg in r.logs if lg.kind == "in" and lg.photo_id %}{% if loop.first %} <a href="/attendance/photos/{{ lg.photo_id }}" target="_blank" rel="noopener" class="text-brand-700" aria-label="{{ t('att.selfie') }}">{{ icon("camera", "inline h-4 w-4") }}</a>{% endif %}{% endfor %}{% else %}—{% endif %}</td>
+        <td data-label="{{ t('att.out') }}" class="tabular-nums">{{ r.last_out.strftime("%H:%M") if r.last_out else "—" }}</td>
+        <td data-label="{{ t('att.status') }}">{% include "attendance/_status.html" %}</td>
+        <td class="text-right"><a class="btn-ghost px-3" href="/attendance/manual?user={{ b.user.id }}&day={{ today.isoformat() }}" aria-label="{{ t('att.manual') }}">{{ icon("pencil-square") }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}{{ empty_state("calendar-days", t("att.board_empty"), "/attendance/schedules?branch=" ~ branch.id, t("att.plan_week")) }}{% endif %}
+{% endif %}
+{% endblock %}

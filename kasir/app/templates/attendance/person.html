@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ person.name }}{% endblock %}
+{% block content %}
+{% call page_header(person.name, t("role." ~ person.role)) %}
+  <a href="/attendance/recap?month={{ month.strftime('%Y-%m') }}" class="btn-secondary">{{ t("common.back") }}</a>
+  <a href="/attendance/manual?user={{ person.id }}" class="btn-secondary">{{ icon("pencil-square") }}{{ t("att.manual") }}</a>
+{% endcall %}
+{% include "attendance/_tabs.html" %}
+<div class="mb-3 flex justify-end">{% set base = "/attendance/people/" ~ person.id ~ "?" %}{% include "attendance/_month_nav.html" %}</div>
+{% include "attendance/_days.html" %}
+{% endblock %}

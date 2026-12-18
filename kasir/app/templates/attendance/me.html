@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("nav.attendance") }}{% endblock %}
+{% block content %}
+{% call page_header(t("nav.attendance"), actor.name) %}{% endcall %}
+{% include "attendance/_tabs.html" %}
+<script type="application/json" id="att-data">{{ {"next_kind": next_kind, "branch": (opened.branch_id|string) if opened else ((branches[0].id|string) if branches else "")}|tojson }}</script>
+<script type="application/json" id="att-text">{{ {
+  "photo_fail": t("att.photo_fail"), "gps_denied": t("att.gps_denied"), "gps_fail": t("att.gps_fail"), "offline": t("pos.offline_error"),
+}|tojson }}</script>
+<div class="grid gap-6 lg:grid-cols-5">
+  <section class="card p-6 lg:col-span-2" x-data="clockCard()">
+    <div class="flex items-center gap-3">
+      <div class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl {{ 'bg-emerald-100 text-emerald-700' if opened else 'bg-brand-50 text-brand-700' }}">{{ icon("finger-print", "h-7 w-7") }}</div>
+      <div>
+        <p class="font-semibold text-slate-900">{% if opened %}{{ t("att.now_in", time=opened.at|wib("%H:%M"), branch=branch_map[opened.branch_id].name if branch_map.get(opened.branch_id) else "") }}{% else %}{{ t("att.now_out") }}{% endif %}</p>
+        <p class="text-sm text-slate-500">{{ t("att.selfie_help") }}</p>
+      </div>
+    </div>
+    {% if actor.is_admin %}
+      <p class="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{{ t("att.support_blocked") }}</p>
+    {% elif not branches %}
+      <p class="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{{ t("menu.no_branch") }}</p>
+    {% else %}
+    <div class="mt-5 space-y-4">
+      {% if branches|length > 1 and not opened %}
+      <div><label class="label" for="att-branch">{{ t("menu.branch") }}</label>
+        <select class="input" id="att-branch" x-model="branch">{% for b in branches %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <template x-if="!photo">
+        <label class="btn-primary min-h-[56px] w-full cursor-pointer text-base">
+          {{ icon("camera", "h-6 w-6") }}<span>{% if next_kind == "in" %}{{ t("att.selfie_in") }}{% else %}{{ t("att.selfie_out") }}{% endif %}</span>
+          <input type="file" accept="image/*" capture="user" class="sr-only" @change="pick($event)" data-testid="selfie-input">
+        </label>
+      </template>
+      <template x-if="photo">
+        <div class="space-y-3">
+          <div class="flex items-center gap-3">
+            <img :src="photo" alt="{{ t('att.selfie') }}" class="h-24 w-24 rounded-2xl object-cover ring-1 ring-slate-200">
+            <div class="text-sm">
+              <p x-show="step === 'locating'" class="text-slate-600">{{ icon("map-pin", "inline h-5 w-5 animate-pulse") }} {{ t("att.locating") }}</p>
+              <p x-show="step === 'ready'" class="text-emerald-700">{{ icon("map-pin", "inline h-5 w-5") }} {{ t("att.located") }} <span class="text-slate-500" x-text="where && ('±' + where.accuracy + ' m')"></span></p>
+              <button type="button" class="mt-1 text-brand-700 underline" @click="reset()">{{ t("att.retake") }}</button>
+            </div>
+          </div>
+          <button type="button" class="btn-primary min-h-[56px] w-full text-base" :disabled="busy || step !== 'ready'" @click="send()" data-testid="clock-send">
+            {{ icon("check-circle", "h-6 w-6") }}<span>{% if next_kind == "in" %}{{ t("att.clock_in") }}{% else %}{{ t("att.clock_out") }}{% endif %}</span></button>
+        </div>
+      </template>
+      <button type="button" class="btn-secondary w-full" x-show="!photo && error" @click="locate()" x-cloak>{{ icon("arrow-path") }}{{ t("att.try_again") }}</button>
+      <p class="rounded-xl bg-rose-50 p-3 text-sm text-rose-800" x-show="error" x-text="error" role="alert" x-cloak></p>
+      <p class="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">{{ icon("qr-code", "h-5 w-5 shrink-0") }}{{ t("att.qr_help") }}</p>
+    </div>
+    {% endif %}
+  </section>
+  <section class="lg:col-span-3">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <h2 class="font-semibold text-slate-900">{{ t("att.my_month") }}</h2>
+      {% set base = "/attendance?" %}{% include "attendance/_month_nav.html" %}
+    </div>
+    {% set upcoming = rows|selectattr("day", "gt", today)|list %}
+    {% if upcoming %}
+    <div class="card mb-4 p-4">
+      <p class="mb-2 text-sm font-semibold text-slate-700">{{ t("att.next_shifts") }}</p>
+      <ul class="flex flex-wrap gap-2 text-sm">{% for r in upcoming|reverse %}{% if loop.index <= 7 %}
+        <li class="rounded-xl bg-slate-50 px-3 py-2 tabular-nums"><span class="font-semibold">{{ t("day." ~ r.day.weekday()) }} {{ r.day.strftime("%d-%m") }}</span> · {{ r.schedule.start_time.strftime("%H:%M") }}–{{ r.schedule.end_time.strftime("%H:%M") }}</li>
+      {% endif %}{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% set rows = rows|rejectattr("day", "gt", today)|list %}
+    {% include "attendance/_days.html" %}
+  </section>
+</div>
+<script src="{{ asset('js/image.js') }}"></script>
+<script src="{{ asset('js/attendance.js') }}"></script>
+{% endblock %}
