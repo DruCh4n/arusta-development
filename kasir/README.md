@@ -11,8 +11,9 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Phase | Status |
 | --- | --- |
 | 1 · Tenancy core: roles, RLS, both logins, sessions, CSRF, audit, branches, users, i18n, UI shell | ✅ |
-| 2 · Catalog: categories, products, recipes, per-branch prices, tax settings, images | next |
-| 3 · POS online · 4 · Stock documents · 5 · Offline POS · 6 · Attendance · 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | to do |
+| 2 · Catalog: categories, products, recipes, per-branch prices, tax settings, images, cashier menu | ✅ |
+| 3 · POS online | next |
+| 4 · Stock documents · 5 · Offline POS · 6 · Attendance · 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
 
 ## How it is put together
 

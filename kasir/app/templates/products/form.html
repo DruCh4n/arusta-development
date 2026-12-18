@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("product.edit") if product else t("product.new") }}{% endblock %}
+{% block content %}
+{% call page_header(t("product.edit") if product else t("product.new"), product.name if product else None) %}
+  <a href="/products" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+{# Initial recipe rows + component list for Alpine. JSON lives in a script tag, never in an attribute. #}
+<script type="application/json" id="recipe-data">{{ recipe_data|tojson }}</script>
+<form method="post" action="{{ '/products/' ~ product.id if product else '/products/new' }}" class="max-w-3xl space-y-6" novalidate x-data="productForm()">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card space-y-5 p-6">
+    <div class="grid gap-5 sm:grid-cols-3">
+      <div class="sm:col-span-2"><label class="label" for="name">{{ t("product.name") }}</label>
+        <input class="{{ cls(errors, 'name') }}" id="name" name="name" required maxlength="80" value="{{ values.get('name') or '' }}"{{ aria(errors, 'name') }}>{{ err(errors, 'name') }}</div>
+      <div><label class="label" for="sku">{{ t("product.sku") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+        <input class="{{ cls(errors, 'sku') }} font-mono" id="sku" name="sku" maxlength="40" value="{{ values.get('sku') or '' }}"{{ aria(errors, 'sku') }}>{{ err(errors, 'sku') }}</div>
+    </div>
+    <div class="grid gap-5 sm:grid-cols-3">
+      <div><label class="label" for="category_id">{{ t("product.category") }}</label>
+        <select class="{{ cls(errors, 'category_id') }}" id="category_id" name="category_id"{{ aria(errors, 'category_id') }}>
+          <option value="">{{ t("product.no_category") }}</option>
+          {% for c in categories %}<option value="{{ c.id }}" {{ "selected" if values.get('category_id') == c.id|string }}>{{ c.name }}{% if not c.active %} ({{ t("common.inactive")|lower }}){% endif %}</option>{% endfor %}
+        </select>{{ err(errors, 'category_id') }}
+        <a href="/products/categories" class="mt-1 inline-block text-xs font-medium text-brand-700 hover:underline">{{ t("category.new") }} →</a></div>
+      <div><label class="label" for="price_display">{{ t("product.price") }}</label>
+        <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+          <input class="{{ cls(errors, 'price') }} pl-10 text-right tabular-nums" id="price_display" inputmode="numeric" autocomplete="off" data-rupiah="price"
+                 value="{{ values.get('price')|dots }}"{{ aria(errors, 'price') }}></div>
+        <input type="hidden" name="price" value="{{ values.get('price') if values.get('price') is not none else '' }}">{{ err(errors, 'price') }}</div>
+      <div><label class="label" for="unit">{{ t("product.unit") }}</label>
+        <select class="{{ cls(errors, 'unit') }}" id="unit" name="unit">
+          {% for u in units %}<option value="{{ u }}" {{ "selected" if values.get('unit') == u }}>{{ u }}</option>{% endfor %}
+        </select>{{ err(errors, 'unit') }}</div>
+    </div>
+    <label class="flex min-h-[44px] items-center gap-3"><input type="checkbox" name="active" class="h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get('active') }}> <span class="text-sm font-medium">{{ t("common.active") }}</span></label>
+  </section>
+
+  {# Look on the till: emoji or photo #}
+  <section class="card space-y-4 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("product.look") }}</h2>
+    <div class="flex flex-wrap items-start gap-5">
+      <div class="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-2xl bg-brand-50 text-5xl ring-1 ring-brand-100">
+        <template x-if="preview"><img :src="preview" alt="" class="h-full w-full object-cover"></template>
+        <template x-if="!preview"><span x-text="emoji || '📦'" aria-hidden="true"></span></template>
+      </div>
+      <div class="min-w-0 flex-1 space-y-3">
+        <div><label class="label" for="emoji">{{ t("product.emoji") }}</label>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input class="{{ cls(errors, 'emoji') }} w-20 text-center text-xl" id="emoji" name="emoji" maxlength="16" x-model="emoji" value="{{ values.get('emoji') or '' }}"{{ aria(errors, 'emoji') }}>
+            {% for e in ["☕","🧋","🍵","🥤","🧃","🍞","🥐","🍰","🍩","🍪","🍜","🍚","🍗","🍟","👓","🕶️","🧴","📦"] %}
+              <button type="button" class="grid h-11 w-11 place-items-center rounded-xl text-xl hover:bg-slate-100" @click="emoji = '{{ e }}'" aria-label="{{ e }}">{{ e }}</button>
+            {% endfor %}
+          </div>{{ err(errors, 'emoji') }}</div>
+        <div><p class="label">{{ t("product.photo") }}</p>
+          <div class="flex flex-wrap gap-2">
+            <label class="btn-secondary cursor-pointer">{{ icon("photo") }}{{ t("product.choose_photo") }}
+              <input type="file" accept="image/*" class="sr-only" @change="pick($event)"></label>
+            <button type="button" class="btn-ghost text-rose-700" x-show="preview" @click="removePhoto()">{{ icon("trash") }}{{ t("product.remove_photo") }}</button>
+          </div>
+          <input type="hidden" name="image_data" :value="imageData">
+          <input type="hidden" name="remove_image" value="1" :disabled="!removed">
+          <p class="mt-1 text-xs text-slate-500" x-show="!kb">{{ t("product.photo_help") }}</p>
+          <p class="mt-1 text-xs font-medium text-emerald-700" x-show="kb" x-cloak x-text="readyText.replace('{kb}', kb)"></p>
+          {{ err(errors, 'image') }}</div>
+      </div>
+    </div>
+  </section>
+
+  {# Stock #}
+  <section class="card space-y-4 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("product.stock") }}</h2>
+    <label class="flex min-h-[44px] items-start gap-3"><input type="checkbox" name="tracks_stock" x-model="tracks" class="mt-0.5 h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get('tracks_stock') }}>
+      <span><span class="block text-sm font-medium">{{ t("product.tracks_stock") }}</span><span class="block text-xs text-slate-500">{{ t("product.tracks_help") }}</span></span></label>
+    {{ err(errors, 'tracks_stock') }}
+    <div x-show="tracks" class="max-w-xs"><label class="label" for="min_stock">{{ t("product.min_stock") }}</label>
+      <input class="{{ cls(errors, 'min_stock') }}" id="min_stock" name="min_stock" inputmode="decimal" value="{{ values.get('min_stock') or '' }}" placeholder="0">
+      <p class="mt-1 text-xs text-slate-500">{{ t("product.min_help") }}</p>{{ err(errors, 'min_stock') }}</div>
+  </section>
+
+  {# Recipe / bundle #}
+  <section class="card space-y-4 p-6" x-show="!tracks">
+    <div><h2 class="font-semibold text-slate-900">{{ t("product.recipe") }}</h2><p class="text-sm text-slate-500">{{ t("product.recipe_help") }}</p></div>
+    {{ err(errors, 'recipe') }}
+    <template x-if="components.length === 0"><p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{{ t("product.no_components") }}</p></template>
+    <template x-for="(row, i) in rows" :key="row.key">
+      <div class="grid grid-cols-[1fr_7rem_auto] items-end gap-2">
+        <div><label class="label" :for="'comp-' + row.key">{{ t("product.component") }}</label>
+          <select class="input" :id="'comp-' + row.key" name="component_ids" x-model="row.component_id">
+            <option value="">—</option>
+            <template x-for="c in components" :key="c.id"><option :value="c.id" x-text="c.name + ' (' + c.unit + ')'" :selected="c.id === row.component_id"></option></template>
+          </select></div>
+        <div><label class="label" :for="'qty-' + row.key">{{ t("product.quantity") }}</label>
+          <input class="input text-right" :id="'qty-' + row.key" name="quantities" inputmode="decimal" x-model="row.quantity"></div>
+        <button type="button" class="btn-ghost px-3 text-rose-700" @click="rows.splice(i, 1)" aria-label="{{ t('product.remove_component') }}">{{ icon("x-mark") }}</button>
+      </div>
+    </template>
+    <button type="button" class="btn-secondary" x-show="components.length" @click="add()">{{ icon("plus") }}{{ t("product.add_component") }}</button>
+  </section>
+
+  <div class="flex justify-end gap-2">
+    <a href="/products" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+  </div>
+</form>
+
+{% if product and branch_rows %}
+<form method="post" action="/products/{{ product.id }}/branches" id="branches" class="card mt-8 max-w-3xl space-y-4 p-6" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div><h2 class="font-semibold text-slate-900">{{ t("product.branches") }}</h2>
+    <p class="text-sm text-slate-500">{{ t("product.branches_help") }} {{ t("product.normal_price", price=product.price|rupiah) }}</p></div>
+  <ul class="divide-y divide-slate-100">
+  {% for b, bp, editable in branch_rows %}
+    {% set key = "price_" ~ b.id %}
+    <li class="grid gap-3 py-3 sm:grid-cols-[1fr_auto_12rem] sm:items-center">
+      <input type="hidden" name="seen_{{ b.id }}" value="1">
+      <div><p class="font-medium text-slate-900">{{ b.name }}</p><p class="font-mono text-xs text-slate-500">{{ b.code }}</p></div>
+      <label class="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="avail_{{ b.id }}" class="h-5 w-5 rounded text-brand-600" {{ "checked" if not bp or bp.available }}> <span class="text-sm">{{ t("product.available") }}</span></label>
+      <div><label class="sr-only" for="pd-{{ b.id }}">{{ t("product.branch_price") }} {{ b.name }}</label>
+        <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+          <input class="{{ cls(errors, key) }} pl-10 text-right tabular-nums" id="pd-{{ b.id }}" inputmode="numeric" data-rupiah="{{ key }}" placeholder="{{ t('product.branch_price') }}"
+                 value="{{ (bp.price_override if bp else none)|dots }}"></div>
+        <input type="hidden" name="{{ key }}" value="{{ bp.price_override if bp and bp.price_override is not none else '' }}">{{ err(errors, key) }}</div>
+    </li>
+  {% endfor %}
+  </ul>
+  <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("product.save_branches") }}</button></div>
+</form>
+{% endif %}
+
+<script>
+  function productForm() {
+    const data = JSON.parse(document.getElementById('recipe-data').textContent);
+    let n = 0;
+    const MAX = 300 * 1024, SIDE = 640;
+    return {
+      components: data.components,
+      rows: data.rows.map((r) => ({ ...r, key: n++ })),
+      tracks: document.querySelector('input[name=tracks_stock]').checked,
+      emoji: document.getElementById('emoji').value,
+      preview: {{ ("/products/" ~ product.id ~ "/image?v=" ~ product.image_version if product and product.image_version else "")|tojson }},
+      imageData: '', removed: false, kb: 0,
+      readyText: {{ t("product.photo_ready")|tojson }},
+      add() { this.rows.push({ component_id: '', quantity: '', key: n++ }); },
+      removePhoto() { this.preview = ''; this.imageData = ''; this.kb = 0; this.removed = true; },
+      async pick(ev) {
+        const file = ev.target.files[0];
+        if (!file) return;
+        try {
+          const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(file); });
+          const scale = Math.min(1, SIDE / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(img.src);
+          let q = 0.85, url = c.toDataURL('image/jpeg', q);
+          while (url.length * 0.75 > MAX && q > 0.3) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
+          if (url.length * 0.75 > MAX) { window.toast({{ t("err.image_size")|tojson }}, 'error'); return; }
+          this.imageData = url; this.preview = url; this.removed = false; this.kb = Math.round(url.length * 0.75 / 1024);
+        } catch (e) { window.toast({{ t("err.image")|tojson }}, 'error'); }
+        ev.target.value = '';
+      },
+    };
+  }
+</script>
+{% endblock %}

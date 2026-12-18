@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("menu.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("menu.title"), tax_note) %}
+  {% if branches|length > 1 %}
+  <form method="get" class="flex items-center gap-2">
+    <label for="branch" class="sr-only">{{ t("menu.branch") }}</label>
+    <select id="branch" name="branch" class="input w-auto" onchange="this.form.submit()">
+      {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if branch and b.id == branch.id }}>{{ b.name }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn-secondary">OK</button></noscript>
+  </form>
+  {% elif branch %}<span class="chip-slate">{{ branch.name }}</span>{% endif %}
+{% endcall %}
+{% if not branch %}
+  {{ empty_state("building-storefront", t("menu.no_branch")) }}
+{% elif not items %}
+  {{ empty_state("book-open", t("menu.empty")) }}
+{% else %}
+<div x-data="{ cat: 'all', q: '' }">
+  <div class="mb-4 space-y-3">
+    <div class="relative max-w-md">
+      <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-400">{{ icon("magnifying-glass") }}</span>
+      <input class="input pl-10" type="search" x-model="q" placeholder="{{ t('product.search') }}" aria-label="{{ t('product.search') }}">
+    </div>
+    {% if categories %}
+    <div class="flex gap-2 overflow-x-auto pb-1">
+      <button type="button" class="min-h-[36px] shrink-0 px-3" :class="cat === 'all' ? 'chip-violet' : 'chip-slate'" @click="cat = 'all'">{{ t("menu.all") }}</button>
+      {% for c in categories %}
+      <button type="button" class="min-h-[36px] shrink-0 px-3" :class="cat === '{{ c.id }}' ? 'chip-violet' : 'chip-slate'" @click="cat = '{{ c.id }}'">{{ c.name }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+  {% for p in items %}
+    <li class="card flex flex-col gap-3 p-4" data-name="{{ (p.name ~ ' ' ~ (p.sku or ''))|lower }}"
+        x-show="(cat === 'all' || cat === '{{ p.category_id or '' }}') && (!q || $el.dataset.name.includes(q.toLowerCase()))">
+      {% with sz = "h-20 w-full sm:h-24" %}{% include "products/_thumb.html" %}{% endwith %}
+      <div class="min-w-0">
+        <p class="font-semibold leading-snug text-slate-900">{{ p.name }}</p>
+        <p class="mt-1 text-lg font-bold tabular-nums text-brand-700">{{ p.price|rupiah }}<span class="text-xs font-normal text-slate-500"> / {{ p.unit }}</span></p>
+        {% if p.price != p.base_price %}<p class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500"><span class="chip-amber">{{ t("menu.special") }}</span><s class="whitespace-nowrap">{{ p.base_price|rupiah }}</s></p>{% endif %}
+      </div>
+    </li>
+  {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

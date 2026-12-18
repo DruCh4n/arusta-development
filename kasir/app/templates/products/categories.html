@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state, active_chip, err, cls, aria with context %}
+{% block title %}{{ t("category.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("category.title")) %}
+  <a href="/products" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+<div class="grid gap-6 lg:grid-cols-3">
+  <form method="post" class="card h-fit space-y-4 p-6" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="font-semibold text-slate-900">{{ t("category.new") }}</h2>
+    {% set new_errors = errors if not edit_id else {} %}
+    <div><label class="label" for="new-name">{{ t("category.name") }}</label>
+      <input class="{{ cls(new_errors, 'name') }}" id="new-name" name="name" maxlength="60" required value="{{ values.get('name', '') if not edit_id }}"{{ aria(new_errors, 'name') }}>{{ err(new_errors, 'name') }}</div>
+    <div><label class="label" for="new-order">{{ t("category.order") }}</label>
+      <input class="input" id="new-order" name="sort_order" type="number" inputmode="numeric" value="{{ values.get('sort_order', '') if not edit_id else '' }}" placeholder="0"></div>
+    <button class="btn-primary w-full" data-busy="{{ t('common.saving') }}">{{ icon("plus") }}{{ t("common.add") }}</button>
+  </form>
+  <div class="lg:col-span-2">
+  {% if categories %}
+    <ul class="space-y-3">
+    {% for c in categories %}
+      {% set editing = edit_id == c.id %}
+      <li class="card p-4" x-data="{ open: {{ 'true' if editing else 'false' }} }">
+        <div class="flex items-center gap-3" x-show="!open">
+          <span class="grid h-9 w-9 place-items-center rounded-lg bg-slate-100 text-sm font-semibold text-slate-600">{{ c.sort_order }}</span>
+          <div class="min-w-0 flex-1"><p class="font-semibold text-slate-900">{{ c.name }}</p>
+            <p class="text-xs text-slate-500">{{ counts.get(c.id, 0) }} {{ t("category.products")|lower }}</p></div>
+          {{ active_chip(c.active) }}
+          <button type="button" class="btn-ghost px-3" @click="open = true" aria-label="{{ t('common.edit') }} {{ c.name }}">{{ icon("pencil-square") }}</button>
+        </div>
+        <form method="post" x-show="open" x-cloak class="grid gap-3 sm:grid-cols-[1fr_6rem_auto_auto] sm:items-end" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="id" value="{{ c.id }}">
+          {% set e = errors if editing else {} %}
+          <div><label class="label" for="n-{{ c.id }}">{{ t("category.name") }}</label>
+            <input class="{{ cls(e, 'name') }}" id="n-{{ c.id }}" name="name" maxlength="60" value="{{ values.get('name') if editing else c.name }}">{{ err(e, 'name') }}</div>
+          <div><label class="label" for="o-{{ c.id }}">{{ t("category.order") }}</label>
+            <input class="input" id="o-{{ c.id }}" name="sort_order" type="number" value="{{ values.get('sort_order') if editing else c.sort_order }}"></div>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="active" class="h-5 w-5 rounded text-brand-600" {{ "checked" if c.active }}> <span class="text-sm">{{ t("common.active") }}</span></label>
+          <div class="flex gap-2"><button type="button" class="btn-secondary" @click="open = false">{{ t("common.cancel") }}</button><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button></div>
+        </form>
+      </li>
+    {% endfor %}
+    </ul>
+  {% else %}
+    {{ empty_state("tag", t("category.empty")) }}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

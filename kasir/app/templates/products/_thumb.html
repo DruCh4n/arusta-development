@@ -1,0 +1,6 @@
+{# A product picture: photo if it has one, else emoji, else a cube icon. Needs p (id, image_version, emoji, name) and size classes in sz. #}
+<div class="{{ sz|default('h-12 w-12') }} grid shrink-0 place-items-center overflow-hidden rounded-xl bg-brand-50 text-2xl">
+  {%- if p.image_version -%}<img src="/products/{{ p.id }}/image?v={{ p.image_version }}" alt="" class="h-full w-full object-cover" loading="lazy">
+  {%- elif p.emoji -%}<span aria-hidden="true">{{ p.emoji }}</span>
+  {%- else -%}{{ icon("cube", "h-6 w-6 text-brand-500") }}{%- endif -%}
+</div>

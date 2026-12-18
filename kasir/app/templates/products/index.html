@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state, active_chip with context %}
+{% block title %}{{ t("product.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("product.title")) %}
+  <a href="/products/categories" class="btn-secondary">{{ icon("tag") }}{{ t("nav.categories") }}</a>
+  <a href="/products/new" class="btn-primary">{{ icon("plus") }}{{ t("product.new") }}</a>
+{% endcall %}
+{% if total %}
+<form method="get" class="mb-4 space-y-3" role="search">
+  <div class="relative max-w-md">
+    <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-400">{{ icon("magnifying-glass") }}</span>
+    <input class="input pl-10" type="search" name="q" value="{{ q }}" placeholder="{{ t('product.search') }}" aria-label="{{ t('product.search') }}">
+    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+  </div>
+  {% if categories %}
+  <div class="flex gap-2 overflow-x-auto pb-1" aria-label="{{ t('product.category') }}">
+    <a href="/products{{ '?q=' ~ q|urlencode if q }}" class="{{ 'chip-violet' if not category else 'chip-slate' }} min-h-[36px] shrink-0 px-3">{{ t("common.all") }}</a>
+    {% for c in categories %}
+      <a href="/products?category={{ c.id }}{{ '&q=' ~ q|urlencode if q }}" class="{{ 'chip-violet' if category == c.id|string else 'chip-slate' }} min-h-[36px] shrink-0 px-3">{{ c.name }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</form>
+{% endif %}
+{% if products %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("product.name") }}</th><th>{{ t("product.category") }}</th><th class="text-right">{{ t("product.price") }}</th><th></th><th><span class="sr-only">{{ t("common.actions") }}</span></th></tr></thead>
+    <tbody>
+    {% for p in products %}
+      <tr>
+        <td data-label="{{ t('product.name') }}">
+          <div class="flex items-center gap-3">
+            {% include "products/_thumb.html" %}
+            <div class="min-w-0">
+              <p class="font-semibold text-slate-900">{{ p.name }}</p>
+              <p class="text-xs text-slate-500">{% if p.sku %}<span class="font-mono">{{ p.sku }}</span> · {% endif %}{{ p.unit }}
+                {% if p.id in with_recipe %}<span class="chip-sky ml-1">{{ t("product.recipe_badge") }}</span>{% endif %}
+                {% if p.tracks_stock %}<span class="chip-amber ml-1">{{ t("product.stock_badge") }}</span>{% endif %}</p>
+            </div>
+          </div>
+        </td>
+        <td data-label="{{ t('product.category') }}" class="text-slate-600">{{ cat_names.get(p.category_id) or "—" }}</td>
+        <td data-label="{{ t('product.price') }}" class="text-right font-semibold tabular-nums">{{ p.price|rupiah }}</td>
+        <td>{{ active_chip(p.active) }}</td>
+        <td class="text-right"><a href="/products/{{ p.id }}" class="btn-ghost px-3" aria-label="{{ t('common.edit') }} {{ p.name }}">{{ icon("pencil-square") }}<span class="sm:sr-only">{{ t("common.edit") }}</span></a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif total %}
+{{ empty_state("magnifying-glass", t("product.none_found")) }}
+{% else %}
+{{ empty_state("cube", t("product.empty"), "/products/new", t("product.empty_cta")) }}
+{% endif %}
+{% endblock %}

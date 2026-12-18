@@ -57,3 +57,55 @@ def create_company(db: Session, actor: Actor | None, *, name: str, code: str, ow
                  after={"name": name, "code": code, "branch": bcode, "owner": owner_email, "business_type": business_type})
     set_company(db, previous)
     return cid
+
+
+SETTINGS_FIELDS = ("tax_mode", "tax_rate", "tax_name", "grace_minutes", "feature_optical", "receipt_header", "receipt_footer")
+
+
+def update_settings(db: Session, actor: Actor, data: dict) -> Company:
+    """Owner only: tax, attendance grace, feature switches, receipt texts."""
+    from decimal import Decimal, InvalidOperation
+
+    from ..tax import MODES
+
+    actor.require("owner")
+    c = db.get(Company, actor.company_id)
+    errors: dict[str, str] = {}
+    mode = data.get("tax_mode") or "none"
+    if mode not in MODES:
+        errors["tax_mode"] = "err.tax_mode"
+    try:
+        rate = Decimal(str(data.get("tax_rate") or "0").replace(",", "."))
+        if not (0 <= rate <= 100) or rate != rate.quantize(Decimal("0.01")):
+            errors["tax_rate"] = "err.tax_rate"
+    except InvalidOperation:
+        rate, errors["tax_rate"] = Decimal("0"), "err.number"
+    name = (data.get("tax_name") or "").strip()
+    if mode != "none" and rate <= 0:
+        errors["tax_rate"] = "err.tax_rate_needed"
+    if mode != "none" and not name:
+        errors["tax_name"] = "err.required"
+    if len(name) > 30:
+        errors["tax_name"] = "err.too_long"
+    try:
+        grace = int(data.get("grace_minutes") or 0)
+        if not 0 <= grace <= 120:
+            errors["grace_minutes"] = "err.range"
+    except ValueError:
+        grace, errors["grace_minutes"] = 0, "err.number"
+    header, footer = (data.get("receipt_header") or "").strip(), (data.get("receipt_footer") or "").strip()
+    if len(header) > 300:
+        errors["receipt_header"] = "err.too_long"
+    if len(footer) > 300:
+        errors["receipt_footer"] = "err.too_long"
+    if errors:
+        raise Invalid(errors)
+    before = audit.snapshot(c, SETTINGS_FIELDS)
+    c.tax_mode, c.tax_rate, c.tax_name = mode, rate if mode != "none" else Decimal("0"), name if mode != "none" else ""
+    c.grace_minutes, c.feature_optical = grace, bool(data.get("feature_optical"))
+    c.receipt_header, c.receipt_footer = header, footer
+    db.flush()
+    after = audit.snapshot(c, SETTINGS_FIELDS)
+    if after != before:
+        audit.record(db, actor, "update", "settings", c.id, before=before, after=after)
+    return c

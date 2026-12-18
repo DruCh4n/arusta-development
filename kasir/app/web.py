@@ -78,7 +78,16 @@ def asset(path: str) -> str:
     return f"/static/{path}?v={_asset_version(path)}"
 
 
+def dots(v) -> str:
+    """12500 -> '12.500' for the Rupiah inputs; anything that is not a whole number is shown as typed."""
+    if v is None or v == "":
+        return ""
+    raw = str(v).replace(".", "")
+    return f"{int(raw):,}".replace(",", ".") if raw.isdigit() else str(v)
+
+
 env.filters["rupiah"] = rupiah
+env.filters["dots"] = dots
 env.filters["wib"] = wib
 env.globals["icon"] = icon
 env.globals["asset"] = asset

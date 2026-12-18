@@ -92,3 +92,72 @@ class AuditLog(Base):
     before: Mapped[dict | None] = mapped_column(JSONB)
     after: Mapped[dict | None] = mapped_column(JSONB)
     ip: Mapped[str | None]
+
+
+# ── Catalog (migration 0002) ──────────────────────────────────────────────
+class Category(Base):
+    __tablename__ = "categories"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str]
+    sort_order: Mapped[int] = mapped_column(default=0)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class Product(Base):
+    __tablename__ = "products"
+    __table_args__ = (ForeignKeyConstraint(["company_id", "category_id"], ["categories.company_id", "categories.id"]),)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    category_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str]
+    sku: Mapped[str | None] = mapped_column(CITEXT)
+    price: Mapped[int] = mapped_column(BigInteger, default=0)
+    unit: Mapped[str] = mapped_column(default="pcs")
+    tracks_stock: Mapped[bool] = mapped_column(default=False)
+    min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"))
+    emoji: Mapped[str | None]
+    image_version: Mapped[int] = mapped_column(default=0)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+    # company_id on each recipe line is set by the service (both FKs share it).
+    recipe: Mapped[list["RecipeItem"]] = relationship(cascade="all, delete-orphan", lazy="selectin",
+                                                     primaryjoin="Product.id == foreign(RecipeItem.product_id)",
+                                                     order_by="RecipeItem.component_id")
+
+
+class ProductImage(Base):
+    __tablename__ = "product_images"
+    __table_args__ = (ForeignKeyConstraint(["company_id", "product_id"], ["products.company_id", "products.id"], ondelete="CASCADE"),)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    content_type: Mapped[str]
+    data: Mapped[bytes]
+    version: Mapped[int]
+
+
+class RecipeItem(Base):
+    __tablename__ = "recipe_items"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "product_id"], ["products.company_id", "products.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["company_id", "component_id"], ["products.company_id", "products.id"]),
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    component_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+
+
+class BranchProduct(Base):
+    __tablename__ = "branch_products"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "branch_id"], ["branches.company_id", "branches.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["company_id", "product_id"], ["products.company_id", "products.id"], ondelete="CASCADE"),
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    available: Mapped[bool] = mapped_column(default=True)
+    price_override: Mapped[int | None] = mapped_column(BigInteger)

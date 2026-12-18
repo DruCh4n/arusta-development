@@ -33,12 +33,18 @@
       {{ nav("/platform", "building-office-2", t("nav.companies")) }}
     {% else %}
       {{ nav("/dashboard", "squares-2x2", t("nav.dashboard")) }}
+      {% if role in ("owner", "manager", "cashier") %}
+        {{ nav("/menu", "book-open", t("nav.menu")) }}
+      {% endif %}
       {% if role in ("owner", "manager") %}
+        {{ section(t("nav.business")) }}
+        {{ nav("/products", "cube", t("nav.products")) }}
         {{ section(t("nav.manage")) }}
         {{ nav("/branches", "building-storefront", t("nav.branches")) }}
         {{ nav("/users", "users", t("nav.users")) }}
       {% endif %}
       {% if role == "owner" %}
+        {{ nav("/settings", "cog-6-tooth", t("nav.settings")) }}
         {{ nav("/audit", "clipboard-document-list", t("nav.audit")) }}
       {% endif %}
     {% endif %}

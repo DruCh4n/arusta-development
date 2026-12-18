@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("settings.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("settings.title"), company.name) %}{% endcall %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+<form method="post" class="max-w-3xl space-y-6" novalidate x-data="{ mode: '{{ values.get('tax_mode') or 'none' }}' }">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card space-y-5 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("settings.tax") }}</h2>
+    <fieldset><legend class="label">{{ t("settings.tax_mode") }}</legend>
+      <div class="grid gap-2 sm:grid-cols-3">
+      {% for m, label in (("none", t("settings.tax_none")), ("exclusive", t("settings.tax_exclusive")), ("inclusive", t("settings.tax_inclusive"))) %}
+        <label class="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl px-3 py-2 ring-1 ring-slate-200 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-500">
+          <input type="radio" name="tax_mode" value="{{ m }}" x-model="mode" class="h-5 w-5 text-brand-600 focus:ring-brand-500" {{ "checked" if (values.get('tax_mode') or 'none') == m }}>
+          <span class="text-sm font-medium">{{ label }}</span></label>
+      {% endfor %}
+      </div>{{ err(errors, 'tax_mode') }}</fieldset>
+    <div class="grid gap-5 sm:grid-cols-2" x-show="mode !== 'none'">
+      <div><label class="label" for="tax_name">{{ t("settings.tax_name") }}</label>
+        <input class="{{ cls(errors, 'tax_name') }}" id="tax_name" name="tax_name" maxlength="30" value="{{ values.get('tax_name') or '' }}" placeholder="PB1"{{ aria(errors, 'tax_name') }}>
+        <p class="mt-1 text-xs text-slate-500">{{ t("settings.tax_name_help") }}</p>{{ err(errors, 'tax_name') }}</div>
+      <div><label class="label" for="tax_rate">{{ t("settings.tax_rate") }}</label>
+        <input class="{{ cls(errors, 'tax_rate') }}" id="tax_rate" name="tax_rate" inputmode="decimal" value="{{ values.get('tax_rate') if values.get('tax_rate') is not none else '' }}" placeholder="10"{{ aria(errors, 'tax_rate') }}>{{ err(errors, 'tax_rate') }}</div>
+    </div>
+    {% if example %}<p class="rounded-xl bg-slate-50 p-3 text-sm text-slate-600" x-show="mode !== 'none'">{{ t("settings.tax_example", sub=example.subtotal|rupiah, tax=example.tax|rupiah, total=example.total|rupiah) }}</p>{% endif %}
+  </section>
+  <section class="card space-y-5 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("settings.receipt") }}</h2>
+    <div><label class="label" for="receipt_header">{{ t("settings.receipt_header") }}</label>
+      <textarea class="{{ cls(errors, 'receipt_header') }}" id="receipt_header" name="receipt_header" rows="2" maxlength="300">{{ values.get('receipt_header') or '' }}</textarea>
+      <p class="mt-1 text-xs text-slate-500">{{ t("settings.receipt_header_help") }}</p>{{ err(errors, 'receipt_header') }}</div>
+    <div><label class="label" for="receipt_footer">{{ t("settings.receipt_footer") }}</label>
+      <textarea class="{{ cls(errors, 'receipt_footer') }}" id="receipt_footer" name="receipt_footer" rows="2" maxlength="300">{{ values.get('receipt_footer') or '' }}</textarea>
+      <p class="mt-1 text-xs text-slate-500">{{ t("settings.receipt_footer_help") }}</p>{{ err(errors, 'receipt_footer') }}</div>
+  </section>
+  <section class="card space-y-5 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("settings.attendance") }}</h2>
+    <div class="max-w-xs"><label class="label" for="grace_minutes">{{ t("settings.grace") }}</label>
+      <input class="{{ cls(errors, 'grace_minutes') }}" id="grace_minutes" name="grace_minutes" type="number" inputmode="numeric" min="0" max="120" value="{{ values.get('grace_minutes') if values.get('grace_minutes') is not none else 0 }}"{{ aria(errors, 'grace_minutes') }}>{{ err(errors, 'grace_minutes') }}</div>
+  </section>
+  <section class="card space-y-3 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("settings.features") }}</h2>
+    <label class="flex min-h-[44px] items-center gap-3"><input type="checkbox" name="feature_optical" class="h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get('feature_optical') }}> <span class="text-sm font-medium">{{ t("settings.optical") }}</span></label>
+  </section>
+  <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button></div>
+</form>
+{% endblock %}
