@@ -187,3 +187,16 @@ async def settings_save(request: Request, ctx: Ctx = Depends(user_ctx)):
         return render(ctx, "settings.html", status_code=422, values=f, errors=e.errors, example=None)
     ctx.db.commit()
     return redirect(ctx, "/settings", ctx.t("common.saved"))
+
+
+@router.post("/settings/qris")
+async def settings_qris(request: Request, ctx: Ctx = Depends(user_ctx)):
+    ctx.actor.require("owner")
+    f = await form_dict(request)
+    try:
+        companies.set_qris(ctx.db, ctx.actor, f.get("qris_data"), remove=bool(f.get("remove")))
+    except Invalid as e:
+        v = _settings_values(ctx.company)
+        return render(ctx, "settings.html", status_code=422, values=v, errors=e.errors, example=_tax_example(v))
+    ctx.db.commit()
+    return redirect(ctx, "/settings", ctx.t("common.saved"))

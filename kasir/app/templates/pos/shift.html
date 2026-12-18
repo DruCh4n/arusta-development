@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("shift.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("shift.title"), (branch.name if branch else "") ~ " · " ~ shift.opened_at|wib) %}
+  <a href="/shifts" class="btn-secondary">{{ t("shift.history") }}</a>
+  {% if not shift.closed_at and shift.user_id == actor.id %}<a href="/pos" class="btn-primary">{{ icon("shopping-cart") }}{{ t("nav.pos") }}</a>{% endif %}
+{% endcall %}
+<div class="grid gap-6 lg:grid-cols-3">
+  <section class="card space-y-4 p-6 lg:col-span-2">
+    <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <div><p class="text-xs text-slate-500">{{ t("shift.sales") }}</p><p class="text-xl font-bold">{{ summary.sales }}</p></div>
+      <div><p class="text-xs text-slate-500">{{ t("shift.takings") }}</p><p class="text-xl font-bold tabular-nums">{{ summary.total|rupiah }}</p></div>
+      <div><p class="text-xs text-slate-500">{{ t("shift.opening_cash") }}</p><p class="text-xl font-bold tabular-nums">{{ shift.opening_cash|rupiah }}</p></div>
+      <div><p class="text-xs text-slate-500">{{ t("shift.voids") }}</p><p class="text-xl font-bold">{{ summary.voids }}</p></div>
+    </div>
+    <table class="w-full text-sm">
+      <thead><tr class="text-left text-xs uppercase tracking-wide text-slate-500"><th class="py-2">{{ t("pos.method") }}</th><th class="py-2 text-right">{{ t("shift.expected") }}</th><th class="py-2 text-right">{{ t("shift.counted") }}</th><th class="py-2 text-right">{{ t("shift.difference") }}</th></tr></thead>
+      <tbody class="divide-y divide-slate-100 tabular-nums">
+        <tr><td class="py-2 font-medium">{{ t("pay.cash") }} <span class="text-xs text-slate-500">({{ t("shift.incl_opening") }})</span></td><td class="py-2 text-right">{{ summary.expected_cash|rupiah }}</td>
+          <td class="py-2 text-right">{{ shift.counted_cash|rupiah if shift.closed_at else "—" }}</td>
+          {% set d = (shift.counted_cash - shift.expected_cash) if shift.closed_at else none %}
+          <td class="py-2 text-right font-semibold {{ 'text-rose-700' if d and d < 0 else 'text-emerald-700' if d and d > 0 }}">{{ (("+" if d > 0 else "−" if d < 0 else "") ~ (d|abs)|rupiah) if d is not none else "—" }}</td></tr>
+        {% for m in methods if m != "cash" %}
+        <tr><td class="py-2 font-medium">{{ t("pay." ~ m) }}</td><td class="py-2 text-right">{{ summary.expected[m]|rupiah }}</td><td class="py-2 text-right text-slate-400">—</td><td></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if shift.closed_at %}<p class="text-sm text-slate-500">{{ t("shift.closed_at") }}: {{ shift.closed_at|wib }}{% if shift.close_note %} · “{{ shift.close_note }}”{% endif %}</p>{% endif %}
+  </section>
+  {% if can_close %}
+  <form method="post" action="/shifts/{{ shift.id }}/close" class="card h-fit space-y-4 p-6" novalidate data-confirm="{{ t('shift.close_confirm') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="font-semibold text-slate-900">{{ t("shift.close") }}</h2>
+    <div><label class="label" for="counted_display">{{ t("shift.counted_cash") }}</label>
+      <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+        <input class="{{ cls(errors, 'counted_cash') }} pl-10 text-right text-lg tabular-nums" id="counted_display" inputmode="numeric" autocomplete="off" data-rupiah="counted_cash" value="{{ values.get('counted_cash')|dots }}"{{ aria(errors, 'counted_cash') }}></div>
+      <input type="hidden" name="counted_cash" value="{{ values.get('counted_cash') or '' }}">
+      <p class="mt-1 text-xs text-slate-500">{{ t("shift.counted_help") }}</p>{{ err(errors, 'counted_cash') }}</div>
+    <div><label class="label" for="close_note">{{ t("pos.note") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'close_note') }}" id="close_note" name="close_note" maxlength="300" value="{{ values.get('close_note') or '' }}">{{ err(errors, 'close_note') }}</div>
+    <button class="btn-danger w-full" data-busy="{{ t('common.saving') }}">{{ icon("stop") }}{{ t("shift.close") }}</button>
+  </form>
+  {% endif %}
+</div>
+<h2 class="mb-3 mt-8 font-semibold text-slate-900">{{ t("shift.sales") }}</h2>
+{% if sales %}{% with rows = sales %}{% include "pos/_sale_rows.html" %}{% endwith %}{% else %}<p class="text-sm text-slate-500">{{ t("sale.empty") }}</p>{% endif %}
+{% endblock %}

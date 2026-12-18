@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  {% include "_head.html" %}
+  <title>{{ sale.receipt_no }} · {{ t("app.name") }}</title>
+  <style>
+    @page { size: {{ width }}mm auto; margin: 0; }
+    .paper { width: {{ width }}mm; }
+    @media print { body { background: #fff !important; } .no-print { display: none !important; } .paper { box-shadow: none !important; margin: 0 !important; } }
+  </style>
+</head>
+<body class="min-h-full bg-slate-100 py-6 font-mono text-[12px] leading-snug text-black" x-data>
+<script type="application/json" id="receipt-data">{{ data|tojson }}</script>
+<div class="no-print mx-auto mb-4 flex max-w-md flex-wrap justify-center gap-2 px-4 font-sans text-sm">
+  <a href="{{ '/pos' if actor.has('cashier') else '/sales/' ~ sale.id }}" class="btn-secondary">{{ t("common.back") }}</a>
+  <a href="?w={{ 80 if width == 58 else 58 }}" class="btn-secondary">{{ 80 if width == 58 else 58 }} mm</a>
+  <button type="button" class="btn-secondary" onclick="window.print()">{{ icon("document-text") }}{{ t("receipt.print_browser") }}</button>
+  <button type="button" class="btn-primary" onclick="printDevice()">{{ icon("printer") }}{{ t("receipt.print_device") }}</button>
+</div>
+<div class="paper mx-auto bg-white px-3 py-4 shadow">
+  <div class="text-center">
+    <p class="text-[15px] font-bold">{{ r.company.name }}</p>
+    <p>{{ r.branch.name }}</p>
+    {% if r.branch.address %}<p class="whitespace-pre-line">{{ r.branch.address }}</p>{% endif %}
+    {% if r.company.receipt_header %}<p class="whitespace-pre-line">{{ r.company.receipt_header }}</p>{% endif %}
+  </div>
+  <hr class="my-2 border-dashed border-black">
+  <p>{{ sale.receipt_no }}</p>
+  <p class="flex justify-between"><span>{{ sale.sold_at|wib("%d-%m-%Y %H:%M") }}</span><span>{{ r.cashier }}</span></p>
+  {% if sale.status == "void" %}<p class="my-1 text-center font-bold">*** {{ t("sale.void")|upper }} ***</p>{% endif %}
+  <hr class="my-2 border-dashed border-black">
+  {% for l in sale.lines %}
+  <div class="mb-1">
+    <p>{{ l.name }}</p>
+    <p class="flex justify-between pl-2"><span>{{ l.quantity|qty }} × {{ l.unit_price|rupiah }}</span><span>{{ (l.total + l.discount)|rupiah }}</span></p>
+    {% if l.discount %}<p class="flex justify-between pl-2"><span>{{ t("pos.discount") }}</span><span>−{{ l.discount|rupiah }}</span></p>{% endif %}
+  </div>
+  {% endfor %}
+  <hr class="my-2 border-dashed border-black">
+  <p class="flex justify-between"><span>{{ t("pos.subtotal") }}</span><span>{{ sale.subtotal|rupiah }}</span></p>
+  {% if sale.order_discount %}<p class="flex justify-between"><span>{{ t("pos.order_discount") }}</span><span>−{{ sale.order_discount|rupiah }}</span></p>{% endif %}
+  {% if data.tax_label %}<p class="flex justify-between"><span>{{ data.tax_label }}{% if sale.tax_mode == "inclusive" %} ({{ t("pos.included") }}){% endif %}</span><span>{{ sale.tax|rupiah }}</span></p>{% endif %}
+  <p class="flex justify-between text-[14px] font-bold"><span>{{ t("pos.total")|upper }}</span><span>{{ sale.total|rupiah }}</span></p>
+  {% for p in sale.payments %}
+  <p class="flex justify-between"><span>{{ t("pay." ~ p.method) }}</span><span>{{ (p.tendered or p.amount)|rupiah }}</span></p>
+  {% if p.reference %}<p class="pl-2">Ref: {{ p.reference }}</p>{% endif %}
+  {% endfor %}
+  {% if sale.change_given %}<p class="flex justify-between"><span>{{ t("pos.change") }}</span><span>{{ sale.change_given|rupiah }}</span></p>{% endif %}
+  {% if sale.balance %}<p class="flex justify-between font-bold"><span>{{ t("receipt.balance") }}</span><span>{{ sale.balance|rupiah }}</span></p>{% endif %}
+  <hr class="my-2 border-dashed border-black">
+  {% if r.company.receipt_footer %}<p class="whitespace-pre-line text-center">{{ r.company.receipt_footer }}</p>{% endif %}
+</div>
+<script src="{{ asset('js/escpos.js') }}"></script>
+<script>
+  const RECEIPT = JSON.parse(document.getElementById('receipt-data').textContent);
+  const FAIL = {{ t("receipt.printer_fail")|tojson }};
+  try { KasirPrinter.setWidth({{ width }}); } catch (e) {}
+  async function printDevice() {
+    try { await KasirPrinter.print(RECEIPT); } catch (e) { window.toast ? window.toast(FAIL + ' ' + (e.message || ''), 'error') : alert(FAIL); }
+  }
+  if (new URLSearchParams(location.search).get('print') === '1') window.addEventListener('load', () => setTimeout(() => window.print(), 300));
+</script>
+{% include "_toasts.html" %}
+</body>
+</html>

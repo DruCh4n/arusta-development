@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("sale.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("sale.title")) %}
+  <a href="/shifts" class="btn-secondary">{{ icon("clock") }}{{ t("shift.history") }}</a>
+{% endcall %}
+<form method="get" class="mb-4 flex flex-wrap items-end gap-3">
+  <div><label class="label" for="day">{{ t("sale.day") }}</label><input class="input" type="date" id="day" name="day" value="{{ day.isoformat() }}" onchange="this.form.submit()"></div>
+  {% if branches|length > 1 %}
+  <div><label class="label" for="branch">{{ t("menu.branch") }}</label>
+    <select class="input" id="branch" name="branch" onchange="this.form.submit()"><option value="">{{ t("menu.all") }}</option>
+      {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if branch == b.id|string }}>{{ b.name }}</option>{% endfor %}</select></div>
+  {% endif %}
+  <noscript><button class="btn-secondary">OK</button></noscript>
+  <div class="ml-auto flex gap-6 text-right">
+    <div><p class="text-xs text-slate-500">{{ t("shift.sales") }}</p><p class="text-xl font-bold">{{ count }}</p></div>
+    <div><p class="text-xs text-slate-500">{{ t("shift.takings") }}</p><p class="text-xl font-bold tabular-nums">{{ total|rupiah }}</p></div>
+  </div>
+</form>
+{% if rows %}{% include "pos/_sale_rows.html" %}{% else %}{{ empty_state("receipt-percent", t("sale.empty")) }}{% endif %}
+{% endblock %}

@@ -12,8 +12,9 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | --- | --- |
 | 1 · Tenancy core: roles, RLS, both logins, sessions, CSRF, audit, branches, users, i18n, UI shell | ✅ |
 | 2 · Catalog: categories, products, recipes, per-branch prices, tax settings, images, cashier menu | ✅ |
-| 3 · POS online | next |
-| 4 · Stock documents · 5 · Offline POS · 6 · Attendance · 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
+| 3 · POS online: shifts, sales, payments (cash/QRIS/transfer/card), receipts + ESC/POS printing, void, stock ledger | ✅ |
+| 4 · Stock documents | next |
+| 5 · Offline POS · 6 · Attendance · 7 · Reports · 8 · Sign-up & billing · 9 · Optical · 10 · Demo, phone tunnel, docs | later |
 
 ## How it is put together
 
@@ -29,6 +30,15 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   for 15 minutes. CSRF uses a double-submit cookie (`csrftoken` + `csrf_token` field or `X-CSRF-Token` header).
   Passwords and PINs are hashed with argon2.
 - **Audit log** (`audit_log`, append-only: the app login can only insert) for users, branches and companies.
+- **Selling (`app/services/pos.py`).** The tablet makes the sale id, so sending a sale twice stores it once.
+  The server re-prices every line (branch price, discounts, tax via `app/tax.py`) and never trusts prices from
+  the tablet. Receipt numbers are `BRANCH-YYYYMMDD-0001`, per branch per WIB day, from `next_receipt_number()`.
+  Each payment keeps its `shift_id`; closing a shift compares counted cash with opening cash + cash taken.
+- **Stock ledger (`app/services/stock.py`).** `stock_movements` is append-only (a trigger refuses update/delete);
+  a SECURITY DEFINER trigger keeps `stock_balances`, which the app login can only read. A sale moves the product
+  itself if it tracks stock, otherwise its recipe components. A void writes the reverse movements.
+- **Printing.** `/sales/{id}/receipt` is a 58/80 mm print page; `static/js/escpos.js` sends ESC/POS bytes to a
+  thermal printer over Web Bluetooth or Web Serial (Chrome/Edge).
 - **Time:** `app/clock.py` (`now_wib`, `today_wib`, `to_wib`). **Money:** integer Rupiah, `|rupiah` filter.
 - **Every response** carries `X-Query-Count` and `Server-Timing`; tests fail on N+1 queries.
 

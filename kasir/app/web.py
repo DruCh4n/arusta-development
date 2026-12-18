@@ -88,6 +88,19 @@ def dots(v) -> str:
 
 env.filters["rupiah"] = rupiah
 env.filters["dots"] = dots
+
+
+def qty(v) -> str:
+    """Decimal quantity without trailing zeros and never in E-notation: 300.000 -> '300', 18.500 -> '18.5'."""
+    from decimal import Decimal
+
+    if v is None:
+        return ""
+    d = Decimal(v).normalize()
+    return format(d, "f")
+
+
+env.filters["qty"] = qty
 env.filters["wib"] = wib
 env.globals["icon"] = icon
 env.globals["asset"] = asset

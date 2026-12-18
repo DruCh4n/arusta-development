@@ -85,3 +85,11 @@ def test_users_page_has_no_n_plus_1(client, make_company):
         s.commit()
     assert count() == few, "query count grew with the number of users (N+1)"
     assert few <= 10
+
+
+def test_qty_filter_never_uses_e_notation():
+    from decimal import Decimal
+
+    from app.web import qty
+
+    assert [qty(Decimal(x)) for x in ("300.000", "-36.000", "18.500", "0.250", "10.00")] == ["300", "-36", "18.5", "0.25", "10"]

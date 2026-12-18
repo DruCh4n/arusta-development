@@ -109,3 +109,30 @@ def update_settings(db: Session, actor: Actor, data: dict) -> Company:
     if after != before:
         audit.record(db, actor, "update", "settings", c.id, before=before, after=after)
     return c
+
+
+def set_qris(db: Session, actor: Actor, data_url: str | None, remove: bool = False) -> None:
+    """The store's static QRIS picture, shown to the customer when paying by QRIS. Owner only."""
+    from ..models import CompanyImage
+    from .catalog import _image
+
+    actor.require("owner")
+    c = db.get(Company, actor.company_id)
+    img = db.get(CompanyImage, (c.id, "qris"))
+    errors: dict[str, str] = {}
+    parsed = _image(data_url, errors)
+    if errors:
+        raise Invalid({"qris": errors["image"]})
+    if parsed:
+        kind, raw = parsed
+        c.qris_version += 1
+        if img is None:
+            db.add(CompanyImage(company_id=c.id, kind="qris", content_type=kind, data=raw, version=c.qris_version))
+        else:
+            img.content_type, img.data, img.version = kind, raw, c.qris_version
+        audit.record(db, actor, "update", "settings", c.id, after={"qris_version": c.qris_version})
+    elif remove and img is not None:
+        db.delete(img)
+        c.qris_version = 0
+        audit.record(db, actor, "update", "settings", c.id, after={"qris_version": 0})
+    db.flush()

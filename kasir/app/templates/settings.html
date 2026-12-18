@@ -45,4 +45,28 @@
   </section>
   <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button></div>
 </form>
+
+{# Static QRIS picture, shown on the cashier screen when the customer pays by QRIS #}
+<form method="post" action="/settings/qris" class="card mt-6 max-w-3xl space-y-4 p-6" novalidate data-preview="{{ '/qris?v=' ~ company.qris_version if company.qris_version else '' }}" x-data="{ preview: $el.dataset.preview, data: '' }">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div><h2 class="font-semibold text-slate-900">{{ t("settings.qris") }}</h2><p class="text-sm text-slate-500">{{ t("settings.qris_help") }}</p></div>
+  <div class="flex flex-wrap items-start gap-5">
+    <div class="grid h-40 w-40 shrink-0 place-items-center overflow-hidden rounded-2xl bg-slate-50 ring-1 ring-slate-200">
+      <template x-if="preview"><img :src="preview" alt="QRIS" class="h-full w-full object-contain"></template>
+      <template x-if="!preview">{{ icon("qr-code", "h-12 w-12 text-slate-300") }}</template>
+    </div>
+    <div class="space-y-2">
+      <label class="btn-secondary cursor-pointer">{{ icon("photo") }}{{ t("product.choose_photo") }}
+        <input type="file" accept="image/*" class="sr-only" @change="window.shrinkImage($event.target.files[0], { preferPng: true }).then((u) => { data = u; preview = u; }).catch(() => window.toast(errText, 'error'))"></label>
+      <input type="hidden" name="qris_data" :value="data">
+      {{ err(errors, 'qris') }}
+      <div class="flex gap-2">
+        <button class="btn-primary" :disabled="!data" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
+        {% if company.qris_version %}<button class="btn-ghost text-rose-700" name="remove" value="1">{{ icon("trash") }}{{ t("product.remove_photo") }}</button>{% endif %}
+      </div>
+    </div>
+  </div>
+</form>
+<script src="{{ asset('js/image.js') }}"></script>
+<script>const errText = {{ t("err.image_size")|tojson }};</script>
 {% endblock %}

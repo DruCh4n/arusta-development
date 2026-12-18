@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("shift.history") }}{% endblock %}
+{% block content %}
+{% call page_header(t("shift.history")) %}
+  <a href="/pos" class="btn-primary">{{ icon("shopping-cart") }}{{ t("nav.pos") }}</a>
+{% endcall %}
+{% if rows %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("shift.opened_at") }}</th><th>{{ t("menu.branch") }}</th><th>{{ t("sale.cashier") }}</th><th class="text-right">{{ t("shift.difference") }}</th><th></th></tr></thead>
+    <tbody>
+    {% for s, name in rows %}
+      {% set diff = (s.counted_cash - s.expected_cash) if s.closed_at else none %}
+      <tr>
+        <td data-label="{{ t('shift.opened_at') }}"><a href="/shifts/{{ s.id }}" class="font-semibold text-brand-700 hover:underline">{{ s.opened_at|wib }}</a></td>
+        <td data-label="{{ t('menu.branch') }}" class="text-slate-600">{{ branch_names.get(s.branch_id, "—") }}</td>
+        <td data-label="{{ t('sale.cashier') }}" class="text-slate-600">{{ name }}</td>
+        <td data-label="{{ t('shift.difference') }}" class="text-right tabular-nums {{ 'text-rose-700' if diff and diff < 0 else 'text-emerald-700' if diff and diff > 0 }}">{{ (("+" if diff > 0 else "−" if diff < 0 else "") ~ (diff|abs)|rupiah) if diff is not none else "—" }}</td>
+        <td>{% if s.closed_at %}<span class="chip-slate">{{ t("shift.closed") }}</span>{% else %}<span class="chip-emerald">{{ t("shift.open_now") }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{{ empty_state("clock", t("shift.empty"), "/pos", t("shift.open")) }}
+{% endif %}
+{% endblock %}

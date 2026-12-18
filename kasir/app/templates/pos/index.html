@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block title %}{{ t("pos.title") }}{% endblock %}
+{% block mobile_title %}{{ t("pos.title") }}{% endblock %}
+{% block main %}
+{# Data for the screen: JSON in script tags, never inside an attribute. #}
+<script type="application/json" id="pos-data">{{ pos_data|tojson }}</script>
+<script type="application/json" id="pos-text">{{ {
+  "items": t("pos.items"), "saving": t("common.saving"), "offline": t("pos.offline_error"),
+  "not_enough": t("err.not_enough_cash"), "ref_needed": t("err.reference_needed"),
+  "clear_confirm": t("pos.clear_confirm"), "exact": t("pos.exact"), "qris_paid": t("pos.qris_paid"),
+  "confirm": t("pos.confirm"), "included": t("pos.included"), "qty": t("product.quantity"),
+  "printer_fail": t("receipt.printer_fail"),
+}|tojson }}</script>
+<div x-data="posScreen()" x-init="init()" class="flex h-[calc(100dvh-3.5rem)] md:h-dvh" @keydown.window.escape="payOpen = false">
+  {# ── Left: products ── #}
+  <section class="flex min-w-0 flex-1 flex-col">
+    <div class="space-y-3 border-b border-slate-200 bg-white px-4 py-3 short:py-2">
+      <div class="flex items-center gap-2">
+        <div class="relative min-w-0 flex-1">
+          <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-400">{{ icon("magnifying-glass") }}</span>
+          <input class="input pl-10" type="search" x-model="q" placeholder="{{ t('product.search') }}" aria-label="{{ t('product.search') }}">
+        </div>
+        <span class="chip-slate hidden sm:inline-flex">{{ branch.code }}</span>
+        <a href="/shifts/{{ shift.id }}" class="btn-secondary px-3" aria-label="{{ t('shift.title') }}">{{ icon("clock") }}<span class="max-lg:sr-only">{{ t("shift.title") }}</span></a>
+      </div>
+      <div class="flex gap-2 overflow-x-auto pb-1" x-show="data.categories.length">
+        <button type="button" class="min-h-[40px] shrink-0 px-4" :class="cat === '' ? 'chip-violet' : 'chip-slate'" @click="cat = ''">{{ t("menu.all") }}</button>
+        <template x-for="c in data.categories" :key="c.id">
+          <button type="button" class="min-h-[40px] shrink-0 px-4" :class="cat === c.id ? 'chip-violet' : 'chip-slate'" @click="cat = c.id" x-text="c.name"></button>
+        </template>
+      </div>
+    </div>
+    <div class="flex-1 overflow-y-auto p-4 max-md:pb-28">
+      <p class="py-16 text-center text-slate-500" x-show="!shown().length">{{ t("menu.empty") }}</p>
+      <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+        <template x-for="p in shown()" :key="p.id">
+          <li>
+            <button type="button" @click="add(p)" class="card relative flex w-full flex-col gap-2 p-3 text-left transition hover:ring-brand-300 active:scale-[.98]" :aria-label="p.name">
+              <span class="grid h-20 w-full place-items-center overflow-hidden rounded-xl bg-brand-50 text-4xl short:h-14">
+                <template x-if="p.image"><img :src="p.image" alt="" class="h-full w-full object-cover" loading="lazy"></template>
+                <template x-if="!p.image"><span x-text="p.emoji || '📦'" aria-hidden="true"></span></template>
+              </span>
+              <span class="line-clamp-2 text-sm font-semibold leading-snug text-slate-900" x-text="p.name"></span>
+              <span class="text-sm font-bold tabular-nums text-brand-700" x-text="rp(p.price)"></span>
+              <span class="chip-amber absolute right-2 top-2" x-show="p.low">{{ t("pos.low") }}</span>
+              <span class="absolute left-2 top-2 grid h-7 min-w-[28px] place-items-center rounded-full bg-brand-600 px-2 text-xs font-bold text-white" x-show="qtyOf(p.id)" x-text="qtyOf(p.id)"></span>
+            </button>
+          </li>
+        </template>
+      </ul>
+    </div>
+  </section>
+
+  {# ── Phones: bar that opens the order sheet ── #}
+  <button type="button" class="fixed inset-x-4 bottom-4 z-30 flex min-h-[56px] items-center justify-between rounded-2xl bg-brand-600 px-5 text-white shadow-lg md:hidden"
+          x-show="cart.length && !sheet" @click="sheet = true">
+    <span class="flex items-center gap-2 font-semibold">{{ icon("shopping-cart", "h-6 w-6") }}<span x-text="count() + ' ' + text.items"></span></span>
+    <span class="text-lg font-bold tabular-nums" x-text="rp(totals().total)"></span>
+  </button>
+  <div class="fixed inset-0 z-30 bg-slate-900/40 md:hidden" x-show="sheet" x-transition.opacity @click="sheet = false" x-cloak></div>
+
+  {# ── Right: the order (bottom sheet on phones) ── #}
+  <aside class="flex w-full flex-col border-l border-slate-200 bg-white md:w-[22rem] lg:w-[25rem] max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:h-[85dvh] max-md:rounded-t-3xl max-md:shadow-2xl max-md:transition-transform"
+         :class="sheet ? '' : 'max-md:translate-y-full'" aria-label="{{ t('pos.order') }}">
+    <div class="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+      <h2 class="font-semibold text-slate-900">{{ t("pos.order") }}</h2>
+      <div class="flex items-center gap-1">
+        <button type="button" class="btn-ghost px-3 text-rose-700" x-show="cart.length" @click="if (confirm(text.clear_confirm)) clear()">{{ icon("trash") }}<span class="sr-only">{{ t("pos.clear") }}</span></button>
+        <button type="button" class="btn-ghost px-3 md:hidden" @click="sheet = false" aria-label="{{ t('common.close') }}">{{ icon("x-mark") }}</button>
+      </div>
+    </div>
+    <div class="flex-1 overflow-y-auto">
+      <div class="flex h-full flex-col items-center justify-center p-8 text-center text-slate-500" x-show="!cart.length">
+        {{ icon("shopping-cart", "h-10 w-10 text-slate-300") }}<p class="mt-2 text-sm">{{ t("pos.empty") }}</p></div>
+      <ul class="divide-y divide-slate-100">
+        <template x-for="(l, i) in cart" :key="l.id">
+          <li class="px-4 py-3">
+            <div class="flex items-start gap-2">
+              <button type="button" class="min-w-0 flex-1 text-left" @click="l.edit = !l.edit">
+                <p class="truncate text-sm font-semibold text-slate-900" x-text="l.name"></p>
+                <p class="text-xs text-slate-500"><span x-text="rp(l.price)"></span> / <span x-text="l.unit"></span>
+                  <span class="text-rose-700" x-show="l.discount > 0" x-text="'· −' + rp(l.discount)"></span></p>
+              </button>
+              <p class="text-sm font-semibold tabular-nums" x-text="rp(lineTotal(l))"></p>
+            </div>
+            <div class="mt-2 flex items-center gap-2">
+              <button type="button" class="btn-secondary h-11 w-11 px-0" @click="dec(i)" aria-label="{{ t('pos.less') }}">{{ icon("minus") }}</button>
+              <input class="input w-20 text-center tabular-nums" inputmode="decimal" :value="l.qty" @change="setQty(i, $event.target.value)" :aria-label="text.qty + ' ' + l.name">
+              <button type="button" class="btn-secondary h-11 w-11 px-0" @click="l.qty = +(l.qty + 1).toFixed(3); save()" aria-label="{{ t('pos.more') }}">{{ icon("plus") }}</button>
+              <button type="button" class="btn-ghost ml-auto px-3 text-xs" @click="l.edit = !l.edit">{{ icon("receipt-percent") }}<span class="sr-only">{{ t("pos.discount") }}</span></button>
+            </div>
+            <div class="mt-2 space-y-2 rounded-xl bg-slate-50 p-3" x-show="l.edit" x-cloak>
+              <label class="label" :for="'disc-' + l.id">{{ t("pos.line_discount") }}</label>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="relative w-36"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+                  <input class="input pl-10 text-right tabular-nums" :id="'disc-' + l.id" inputmode="numeric" :value="dots(l.discount)" @input="l.discount = Math.min(num($event.target.value), gross(l)); $event.target.value = dots(l.discount); save()"></div>
+                <template x-for="pc in [5, 10, 20, 50]"><button type="button" class="chip-slate min-h-[40px] px-3" @click="l.discount = pct(gross(l), pc); save()" x-text="pc + '%'"></button></template>
+              </div>
+            </div>
+          </li>
+        </template>
+      </ul>
+    </div>
+    <div class="space-y-2 border-t border-slate-200 px-4 py-3 text-sm short:py-2" x-show="cart.length">
+      <details class="group">
+        <summary class="flex min-h-[36px] cursor-pointer list-none items-center gap-2 text-brand-700">{{ icon("receipt-percent") }}{{ t("pos.order_discount") }} &amp; {{ t("pos.note") }}</summary>
+        <div class="mt-2 space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative w-36"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+              <input class="input pl-10 text-right tabular-nums" inputmode="numeric" :value="dots(orderDiscount)" aria-label="{{ t('pos.order_discount') }}" @input="orderDiscount = Math.min(num($event.target.value), subtotal()); $event.target.value = dots(orderDiscount); save()"></div>
+            <template x-for="pc in [5, 10, 20]"><button type="button" class="chip-slate min-h-[40px] px-3" @click="orderDiscount = pct(subtotal(), pc); save()" x-text="pc + '%'"></button></template>
+          </div>
+          <input class="input" maxlength="300" x-model="note" @change="save()" placeholder="{{ t('pos.note') }}" aria-label="{{ t('pos.note') }}">
+        </div>
+      </details>
+      <dl class="space-y-1 tabular-nums">
+        <div class="flex justify-between text-slate-600"><dt>{{ t("pos.subtotal") }}</dt><dd x-text="rp(subtotal())"></dd></div>
+        <div class="flex justify-between text-rose-700" x-show="orderDiscount > 0"><dt>{{ t("pos.order_discount") }}</dt><dd x-text="'−' + rp(orderDiscount)"></dd></div>
+        <div class="flex justify-between text-slate-600" x-show="data.tax.mode !== 'none'"><dt x-text="data.tax.label + (data.tax.mode === 'inclusive' ? ' (' + text.included + ')' : '')"></dt><dd x-text="rp(totals().tax)"></dd></div>
+        <div class="flex justify-between pt-1 text-lg font-bold text-slate-900"><dt>{{ t("pos.total") }}</dt><dd x-text="rp(totals().total)"></dd></div>
+      </dl>
+      <button type="button" class="btn-primary min-h-[56px] w-full text-lg" @click="openPay()">{{ icon("banknotes", "h-6 w-6") }}{{ t("pos.pay") }} <span x-text="rp(totals().total)"></span></button>
+    </div>
+  </aside>
+
+  {# ── Pay dialog ── #}
+  <div class="fixed inset-0 z-50 grid place-items-end bg-slate-900/50 sm:place-items-center" x-show="payOpen" x-cloak x-transition.opacity role="dialog" aria-modal="true" aria-labelledby="pay-title">
+    <div class="w-full max-w-lg rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl" @click.outside="if (!busy) payOpen = false">
+      <div class="mb-4 flex items-center justify-between">
+        <h2 id="pay-title" class="text-lg font-bold text-slate-900">{{ t("pos.pay") }}</h2>
+        <p class="text-2xl font-bold tabular-nums text-brand-700" x-text="rp(totals().total)"></p>
+      </div>
+      <div class="grid grid-cols-4 gap-2" role="radiogroup" aria-label="{{ t('pos.method') }}">
+        {% for m, ic in (("cash", "banknotes"), ("qris", "qr-code"), ("transfer", "building-library"), ("card", "credit-card")) %}
+        <button type="button" role="radio" class="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold ring-1 ring-slate-200"
+                :class="method === '{{ m }}' ? 'bg-brand-50 text-brand-700 ring-2 ring-brand-500' : 'text-slate-700'" :aria-checked="method === '{{ m }}'" @click="method = '{{ m }}'">
+          {{ icon(ic, "h-6 w-6") }}<span>{% if m == "cash" %}{{ t("pay.cash") }}{% elif m == "qris" %}{{ t("pay.qris") }}{% elif m == "transfer" %}{{ t("pay.transfer") }}{% else %}{{ t("pay.card") }}{% endif %}</span></button>
+        {% endfor %}
+      </div>
+      <div class="mt-5 space-y-3" x-show="method === 'cash'">
+        <label class="label" for="tendered">{{ t("pos.tendered") }}</label>
+        <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-500">Rp</span>
+          <input class="input pl-10 text-right text-xl tabular-nums" id="tendered" inputmode="numeric" autocomplete="off" :value="dots(tendered)" @input="tendered = num($event.target.value); $event.target.value = dots(tendered)"></div>
+        <div class="flex flex-wrap gap-2">
+          <template x-for="v in quick()" :key="v"><button type="button" class="btn-secondary min-h-[44px] px-3 tabular-nums" @click="tendered = v" x-text="v === totals().total ? text.exact : rp(v)"></button></template>
+        </div>
+        <p class="flex justify-between rounded-xl px-4 py-3 text-lg font-bold tabular-nums" :class="tendered >= totals().total ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'">
+          <span>{{ t("pos.change") }}</span><span x-text="tendered >= totals().total ? rp(tendered - totals().total) : '—'"></span></p>
+      </div>
+      <div class="mt-5 text-center" x-show="method === 'qris'">
+        <template x-if="data.qris"><img :src="data.qris" alt="QRIS" class="mx-auto max-h-72 rounded-xl ring-1 ring-slate-200"></template>
+        <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-800" x-show="!data.qris">{{ t("pos.no_qris") }}</p>
+        <p class="mt-3 text-sm text-slate-600">{{ t("pos.qris_help") }}</p>
+      </div>
+      <div class="mt-5" x-show="method === 'transfer' || method === 'card'">
+        <label class="label" for="reference">{{ t("pos.reference") }}</label>
+        <input class="input" id="reference" maxlength="60" x-model="reference" autocomplete="off">
+        <p class="mt-1 text-xs text-slate-500">{{ t("pos.reference_help") }}</p>
+      </div>
+      <p class="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800" x-show="error" x-text="error" role="alert"></p>
+      <div class="mt-6 grid grid-cols-2 gap-2">
+        <button type="button" class="btn-secondary min-h-[52px]" @click="payOpen = false" :disabled="busy">{{ t("common.cancel") }}</button>
+        <button type="button" class="btn-primary min-h-[52px] text-base" @click="submit()" :disabled="busy || !canPay()">
+          <span x-show="!busy">{{ icon("check-circle", "h-6 w-6") }}</span><span x-text="busy ? text.saving : (method === 'qris' ? text.qris_paid : text.confirm)"></span></button>
+      </div>
+    </div>
+  </div>
+
+  {# ── Done ── #}
+  <div class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" x-show="done" x-cloak x-transition.opacity role="dialog" aria-modal="true" aria-labelledby="done-title">
+    <div class="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
+      <div class="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-emerald-700">{{ icon("check-circle", "h-8 w-8") }}</div>
+      <h2 id="done-title" class="text-lg font-bold text-slate-900">{{ t("pos.done") }}</h2>
+      <p class="font-mono text-sm text-slate-500" x-text="done && done.receipt_no"></p>
+      <dl class="mt-4 space-y-1 text-left tabular-nums">
+        <div class="flex justify-between"><dt>{{ t("pos.total") }}</dt><dd class="font-semibold" x-text="done && rp(done.total)"></dd></div>
+        <div class="flex justify-between text-2xl font-bold text-emerald-700" x-show="done && done.change > 0"><dt>{{ t("pos.change") }}</dt><dd x-text="done && rp(done.change)"></dd></div>
+      </dl>
+      <div class="mt-6 grid gap-2">
+        <button type="button" class="btn-secondary" @click="printDirect()">{{ icon("printer") }}{{ t("receipt.print_device") }}</button>
+        <a class="btn-secondary" :href="done && (done.receipt_url + '?print=1')" target="_blank" rel="noopener">{{ icon("document-text") }}{{ t("receipt.print_browser") }}</a>
+        <button type="button" class="btn-primary min-h-[52px] text-base" @click="done = null" x-ref="next">{{ t("pos.next_sale") }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="{{ asset('js/escpos.js') }}" defer></script>
+<script src="{{ asset('js/pos.js') }}"></script>
+{% endblock %}

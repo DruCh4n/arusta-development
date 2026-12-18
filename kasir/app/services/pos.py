@@ -1,0 +1,275 @@
+"""Selling: the server prices every sale itself, numbers it, takes the payment and writes the stock ledger.
+
+The sale id is made by the tablet, so sending the same sale twice is harmless (it is stored once).
+"""
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .. import tax as taxmod
+from ..actor import Actor, Forbidden, Invalid, NotFound
+from ..clock import WIB
+from ..models import Branch, BranchProduct, Company, Payment, Product, Sale, SaleLine, StockMovement, User
+from . import audit, catalog, shifts, stock
+
+METHODS = shifts.METHODS
+MAX_LINES = 100
+MAX_QTY = Decimal("100000")
+
+
+def _int(v, default=0) -> int:
+    if v is None or v == "":
+        return default
+    if isinstance(v, bool):
+        raise ValueError
+    if isinstance(v, int):
+        return v
+    s = str(v).replace(".", "").strip()
+    if not s.isdigit():
+        raise ValueError
+    return int(s)
+
+
+@dataclass
+class PosItem:
+    id: str
+    name: str
+    category_id: str
+    price: int
+    unit: str
+    emoji: str
+    image: str
+    sku: str
+    low: bool
+
+
+def pos_items(db: Session, actor: Actor, branch_id: uuid.UUID) -> list[PosItem]:
+    """What the cashier can tap, at this branch's price, with a low-stock flag. Constant query count."""
+    low = stock.low_stock(db, branch_id)
+    return [PosItem(str(m.id), m.name, str(m.category_id or ""), m.price, m.unit, m.emoji or "",
+                    f"/products/{m.id}/image?v={m.image_version}" if m.image_version else "", m.sku or "", m.id in low)
+            for m in catalog.menu(db, actor, branch_id)]
+
+
+def _money(v, key: str, errors: dict) -> int:
+    try:
+        n = _int(v)
+    except ValueError:
+        errors[key] = "err.number"
+        return 0
+    if not 0 <= n <= 1_000_000_000:
+        errors[key] = "err.range"
+    return n
+
+
+def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
+    """Returns (sale, created). payload:
+    {id, lines: [{product_id, quantity, discount}], order_discount, note,
+     payment: {method, tendered, reference}}. Prices sent by the tablet are ignored."""
+    actor.require(*shifts.SELLERS)
+    actor.require_employee()
+    try:
+        sale_id = uuid.UUID(str(payload.get("id")))
+    except ValueError:
+        raise Invalid({"id": "err.sale_id"}) from None
+
+    existing = db.get(Sale, sale_id)
+    if existing is not None:
+        if existing.cashier_id != actor.id:
+            raise Invalid({"id": "err.sale_id"})
+        return existing, False
+
+    shift = shifts.current(db, actor)
+    if shift is None:
+        raise Invalid({"shift": "err.no_shift"})
+    branch_id = shift.branch_id
+    actor.require_branch(branch_id)
+
+    errors: dict[str, str] = {}
+    raw_lines = payload.get("lines") or []
+    if not isinstance(raw_lines, list) or not raw_lines:
+        raise Invalid({"lines": "err.cart_empty"})
+    if len(raw_lines) > MAX_LINES:
+        raise Invalid({"lines": "err.cart_too_big"})
+
+    # Re-price everything here. Two queries for all products and branch overrides.
+    ids = []
+    for i, ln in enumerate(raw_lines):
+        try:
+            ids.append(uuid.UUID(str(ln.get("product_id"))))
+        except (ValueError, AttributeError):
+            raise Invalid({"lines": "err.product"}) from None
+    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
+    overrides = {bp.product_id: bp for bp in db.scalars(select(BranchProduct).where(
+        BranchProduct.branch_id == branch_id, BranchProduct.product_id.in_(ids)))}
+
+    lines: list[SaleLine] = []
+    for i, (pid, ln) in enumerate(zip(ids, raw_lines)):
+        p = products.get(pid)
+        bp = overrides.get(pid)
+        if p is None or not p.active or (bp is not None and not bp.available):
+            errors[f"line_{i}"] = "err.not_for_sale"
+            continue
+        price = bp.price_override if bp is not None and bp.price_override is not None else p.price
+        try:
+            qty = Decimal(str(ln.get("quantity", "1")).replace(",", "."))
+            if not (Decimal(0) < qty <= MAX_QTY) or qty.as_tuple().exponent < -3:
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            errors[f"line_{i}"] = "err.qty"
+            continue
+        gross = int((price * qty).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        disc = _money(ln.get("discount"), f"line_{i}", errors)
+        if disc > gross:
+            errors[f"line_{i}"] = "err.discount_too_big"
+            continue
+        lines.append(SaleLine(company_id=actor.company_id, sale_id=sale_id, line_no=i + 1, product_id=pid, name=p.name,
+                              unit=p.unit, quantity=qty, unit_price=price, discount=disc, total=gross - disc))
+    subtotal = sum(ln.total for ln in lines)
+    order_discount = _money(payload.get("order_discount"), "order_discount", errors)
+    if order_discount > subtotal:
+        errors["order_discount"] = "err.discount_too_big"
+    note = str(payload.get("note") or "").strip()
+    if len(note) > 300:
+        errors["note"] = "err.too_long"
+    if errors:
+        raise Invalid(errors)
+
+    company = db.get(Company, actor.company_id)
+    t = taxmod.compute(subtotal - order_discount, company.tax_mode, company.tax_rate)
+
+    pay = payload.get("payment") or {}
+    method = pay.get("method")
+    if method not in METHODS:
+        raise Invalid({"payment": "err.pay_method"})
+    reference = str(pay.get("reference") or "").strip()
+    tendered = None
+    if method == "cash":
+        tendered = _money(pay.get("tendered") if pay.get("tendered") not in (None, "") else t.total, "tendered", errors)
+        if tendered < t.total:
+            errors["tendered"] = "err.not_enough_cash"
+    elif method in ("transfer", "card") and not reference:
+        errors["reference"] = "err.reference_needed"
+    if len(reference) > 60:
+        errors["reference"] = "err.too_long"
+    if errors:
+        raise Invalid(errors)
+    change = (tendered - t.total) if tendered is not None else 0
+
+    receipt_no = db.scalar(text("select next_receipt_number(:b, now())"), {"b": branch_id})
+    sale = Sale(id=sale_id, company_id=actor.company_id, branch_id=branch_id, shift_id=shift.id, cashier_id=actor.id,
+                receipt_no=receipt_no, subtotal=subtotal, order_discount=order_discount, tax=t.tax, total=t.total,
+                paid=t.total, change_given=change, balance=0, tax_mode=company.tax_mode, tax_rate=company.tax_rate,
+                tax_name=company.tax_name, note=note)
+    try:
+        with db.begin_nested():
+            db.add(sale)
+            db.flush()
+    except IntegrityError:
+        raise Invalid({"id": "err.sale_id"}) from None  # same id in another company (or a race): never merge
+    db.add_all(lines)
+    if t.total > 0:
+        db.add(Payment(company_id=actor.company_id, sale_id=sale_id, shift_id=shift.id, method=method, amount=t.total,
+                       tendered=tendered, reference=reference, created_by=actor.id))
+    db.flush()
+    used = stock.usage(db, [(ln.product_id, ln.quantity) for ln in lines])
+    stock.post(db, actor, actor.company_id, branch_id, {k: -v for k, v in used.items()}, "sale", "sale", sale_id)
+    db.refresh(sale)
+    return sale, True
+
+
+def get_sale(db: Session, actor: Actor, sale_id: uuid.UUID) -> Sale:
+    actor.require(*shifts.SELLERS)
+    s = db.get(Sale, sale_id)
+    if s is None or not actor.can_branch(s.branch_id):
+        raise NotFound()
+    return s
+
+
+def void_sale(db: Session, actor: Actor, sale_id: uuid.UUID, reason: str) -> Sale:
+    """Manager/owner only, with a reason. Writes reverse stock movements and an audit entry."""
+    actor.require("owner", "manager")
+    actor.require_employee()
+    s = get_sale(db, actor, sale_id)
+    reason = (reason or "").strip()
+    if not 3 <= len(reason) <= 300:
+        raise Invalid({"reason": "err.void_reason"})
+    if s.status == "void":
+        raise Invalid({"reason": "err.already_void"})
+    moves = list(db.scalars(select(StockMovement).where(StockMovement.ref_type == "sale", StockMovement.ref_id == s.id)))
+    stock.post(db, actor, s.company_id, s.branch_id, {m.product_id: -m.quantity for m in moves}, "void", "sale", s.id,
+               note=reason)
+    s.status, s.void_reason, s.voided_by, s.voided_at = "void", reason, actor.id, func.now()
+    db.flush()
+    audit.record(db, actor, "void", "sale", s.id, before={"status": "completed", "total": s.total, "receipt_no": s.receipt_no},
+                 after={"status": "void", "reason": reason})
+    db.refresh(s)
+    return s
+
+
+@dataclass
+class Receipt:
+    sale: Sale
+    company: Company
+    branch: Branch
+    cashier: str
+
+
+def receipt(db: Session, actor: Actor, sale_id: uuid.UUID) -> Receipt:
+    s = get_sale(db, actor, sale_id)  # cashiers: any receipt from their own branches (to reprint)
+    return Receipt(s, db.get(Company, s.company_id), db.get(Branch, s.branch_id), db.get(User, s.cashier_id).name)
+
+
+def receipt_json(r: Receipt) -> dict:
+    """Plain data for the ESC/POS printer script."""
+    s = r.sale
+    return {
+        "store": r.company.name, "branch": r.branch.name, "address": r.branch.address or "",
+        "header": r.company.receipt_header, "footer": r.company.receipt_footer,
+        "receipt_no": s.receipt_no, "time": s.sold_at.astimezone(WIB).strftime("%d-%m-%Y %H:%M"), "cashier": r.cashier,
+        "status": s.status,
+        "lines": [{"name": ln.name, "qty": f"{ln.quantity.normalize():f}", "unit": ln.unit, "price": ln.unit_price,
+                   "discount": ln.discount, "total": ln.total} for ln in s.lines],
+        "subtotal": s.subtotal, "order_discount": s.order_discount,
+        "tax": s.tax, "tax_label": taxmod.label(s.tax_name, s.tax_rate) if s.tax_mode != "none" else "",
+        "tax_mode": s.tax_mode, "total": s.total,
+        "payments": [{"method": p.method, "amount": p.amount, "tendered": p.tendered, "reference": p.reference}
+                     for p in s.payments],
+        "change": s.change_given, "balance": s.balance,
+    }
+
+
+def day_bounds(day: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, time.min, tzinfo=WIB)
+    return start, start + timedelta(days=1)
+
+
+def sales_list(db: Session, actor: Actor, day: date, branch_id: uuid.UUID | None = None,
+               shift_id: uuid.UUID | None = None) -> list[tuple[Sale, str, str]]:
+    """Sales of one WIB day (or one shift) with branch code and cashier name. One query (+1 selectin each for lines/payments)."""
+    actor.require(*shifts.SELLERS)
+    q = (select(Sale, Branch.code, User.name).join(Branch, Branch.id == Sale.branch_id).join(User, User.id == Sale.cashier_id)
+         .order_by(Sale.sold_at.desc()))
+    if shift_id:
+        q = q.where(Sale.shift_id == shift_id)
+    else:
+        start, end = day_bounds(day)
+        q = q.where(Sale.sold_at >= start, Sale.sold_at < end)
+    if branch_id:
+        q = q.where(Sale.branch_id == branch_id)
+    if actor.has("cashier") and not shift_id:
+        raise Forbidden()
+    if not actor.all_branches:
+        q = q.where(Sale.branch_id.in_(actor.branch_ids or {uuid.UUID(int=0)}))
+    return list(db.execute(q).tuples())
+
+
+def stock_effect(db: Session, sale: Sale) -> list[tuple[StockMovement, str, str]]:
+    return list(db.execute(select(StockMovement, Product.name, Product.unit).join(Product, Product.id == StockMovement.product_id)
+                           .where(StockMovement.ref_type == "sale", StockMovement.ref_id == sale.id)
+                           .order_by(StockMovement.id)).tuples())

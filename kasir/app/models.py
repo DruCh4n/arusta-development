@@ -27,6 +27,7 @@ class Company(Base):
     receipt_header: Mapped[str] = mapped_column(Text, default="")
     receipt_footer: Mapped[str] = mapped_column(Text, default="")
     billing_exempt: Mapped[bool] = mapped_column(default=False)
+    qris_version: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
 
 
@@ -161,3 +162,114 @@ class BranchProduct(Base):
     product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     available: Mapped[bool] = mapped_column(default=True)
     price_override: Mapped[int | None] = mapped_column(BigInteger)
+
+
+# ── Phase 3: POS ──────────────────────────────────────────────────────────
+class CompanyImage(Base):
+    __tablename__ = "company_images"
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    content_type: Mapped[str]
+    data: Mapped[bytes]
+    version: Mapped[int]
+
+
+class Shift(Base):
+    __tablename__ = "shifts"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    opened_at: Mapped[datetime] = mapped_column(server_default="now()")
+    opening_cash: Mapped[int] = mapped_column(BigInteger)
+    closed_at: Mapped[datetime | None]
+    closed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    counted_cash: Mapped[int | None] = mapped_column(BigInteger)
+    expected_cash: Mapped[int | None] = mapped_column(BigInteger)
+    close_note: Mapped[str] = mapped_column(Text, default="")
+
+
+class Sale(Base):
+    __tablename__ = "sales"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    shift_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    cashier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    receipt_no: Mapped[str]
+    status: Mapped[str] = mapped_column(default="completed")
+    sold_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    subtotal: Mapped[int] = mapped_column(BigInteger)
+    order_discount: Mapped[int] = mapped_column(BigInteger, default=0)
+    tax: Mapped[int] = mapped_column(BigInteger, default=0)
+    total: Mapped[int] = mapped_column(BigInteger)
+    paid: Mapped[int] = mapped_column(BigInteger, default=0)
+    change_given: Mapped[int] = mapped_column(BigInteger, default=0)
+    balance: Mapped[int] = mapped_column(BigInteger, default=0)
+    tax_mode: Mapped[str]
+    tax_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    tax_name: Mapped[str] = mapped_column(default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    offline: Mapped[bool] = mapped_column(default=False)
+    price_mismatch: Mapped[bool] = mapped_column(default=False)
+    void_reason: Mapped[str | None]
+    voided_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    voided_at: Mapped[datetime | None]
+    lines: Mapped[list["SaleLine"]] = relationship(lazy="selectin", order_by="SaleLine.line_no",
+                                                   primaryjoin="Sale.id == foreign(SaleLine.sale_id)", viewonly=True)
+    payments: Mapped[list["Payment"]] = relationship(lazy="selectin", order_by="Payment.created_at",
+                                                     primaryjoin="Sale.id == foreign(Payment.sale_id)", viewonly=True)
+
+
+class SaleLine(Base):
+    __tablename__ = "sale_lines"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    sale_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    line_no: Mapped[int]
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str]
+    unit: Mapped[str]
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    unit_price: Mapped[int] = mapped_column(BigInteger)
+    discount: Mapped[int] = mapped_column(BigInteger, default=0)
+    total: Mapped[int] = mapped_column(BigInteger)
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    sale_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    shift_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    method: Mapped[str]
+    amount: Mapped[int] = mapped_column(BigInteger)
+    tendered: Mapped[int | None] = mapped_column(BigInteger)
+    reference: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    kind: Mapped[str]
+    ref_type: Mapped[str]
+    ref_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    note: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
+
+class StockBalance(Base):
+    __tablename__ = "stock_balances"
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    updated_at: Mapped[datetime]

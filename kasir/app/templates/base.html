@@ -34,10 +34,13 @@
     {% else %}
       {{ nav("/dashboard", "squares-2x2", t("nav.dashboard")) }}
       {% if role in ("owner", "manager", "cashier") %}
+        {{ nav("/pos", "shopping-cart", t("nav.pos")) }}
         {{ nav("/menu", "book-open", t("nav.menu")) }}
       {% endif %}
       {% if role in ("owner", "manager") %}
         {{ section(t("nav.business")) }}
+        {{ nav("/sales", "receipt-percent", t("nav.sales")) }}
+        {{ nav("/shifts", "clock", t("nav.shifts")) }}
         {{ nav("/products", "cube", t("nav.products")) }}
         {{ section(t("nav.manage")) }}
         {{ nav("/branches", "building-storefront", t("nav.branches")) }}
@@ -100,9 +103,11 @@
     </div>
     {% endif %}
     {% block banners %}{% endblock %}
+    {% block main %}
     <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 short:py-4">
       {% block content %}{% endblock %}
     </main>
+    {% endblock %}
   </div>
 
   {% include "_toasts.html" %}

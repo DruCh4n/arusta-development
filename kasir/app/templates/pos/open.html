@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria, empty_state with context %}
+{% block title %}{{ t("pos.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("shift.open_title"), t("shift.open_help")) %}
+  <a href="/shifts" class="btn-secondary">{{ icon("clock") }}{{ t("shift.history") }}</a>
+{% endcall %}
+{% if blocked %}
+  {{ empty_state("lifebuoy", t("err.support_mode_blocked")) }}
+{% elif not branches %}
+  {{ empty_state("building-storefront", t("menu.no_branch")) }}
+{% else %}
+<form method="post" action="/pos/shift" class="card max-w-lg space-y-5 p-6" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div><label class="label" for="branch_id">{{ t("menu.branch") }}</label>
+    <select class="{{ cls(errors, 'branch_id') }}" id="branch_id" name="branch_id"{{ aria(errors, 'branch_id') }}>
+      {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if values.get('branch_id') == b.id|string }}>{{ b.name }} ({{ b.code }})</option>{% endfor %}
+    </select>{{ err(errors, 'branch_id') }}</div>
+  <div><label class="label" for="cash_display">{{ t("shift.opening_cash") }}</label>
+    <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+      <input class="{{ cls(errors, 'opening_cash') }} pl-10 text-right text-lg tabular-nums" id="cash_display" inputmode="numeric" autocomplete="off" data-rupiah="opening_cash" value="{{ values.get('opening_cash')|dots }}" placeholder="0"{{ aria(errors, 'opening_cash') }}></div>
+    <input type="hidden" name="opening_cash" value="{{ values.get('opening_cash') or '' }}">
+    <p class="mt-1 text-xs text-slate-500">{{ t("shift.opening_help") }}</p>{{ err(errors, 'opening_cash') }}</div>
+  <button class="btn-primary w-full text-base" data-busy="{{ t('common.saving') }}">{{ icon("play") }}{{ t("shift.open") }}</button>
+</form>
+{% endif %}
+{% endblock %}
