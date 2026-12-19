@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% set title = t("opt.edit_customer") if c else t("opt.new_customer") %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% call page_header(title) %}
+  <a href="{{ '/customers/' ~ c.id if c else '/customers' }}" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+<form method="post" class="card max-w-2xl space-y-5 p-6" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grid gap-5 sm:grid-cols-2">
+    <div class="sm:col-span-2"><label class="label" for="name">{{ t("opt.name") }}</label>
+      <input class="{{ cls(errors, 'name') }}" id="name" name="name" maxlength="120" required autocomplete="off" value="{{ values.get('name') or '' }}"{{ aria(errors, 'name') }}>{{ err(errors, 'name') }}</div>
+    <div><label class="label" for="phone">{{ t("opt.phone") }}</label>
+      <input class="{{ cls(errors, 'phone') }} font-mono" id="phone" name="phone" type="tel" inputmode="tel" maxlength="20" required placeholder="0812…" value="{{ values.get('phone') or '' }}"{{ aria(errors, 'phone') }}>
+      <p class="mt-1 text-xs text-slate-500">{{ t("opt.phone_help") }}</p>{{ err(errors, 'phone') }}</div>
+    <div><label class="label" for="birth_date">{{ t("opt.birth_date") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'birth_date') }}" id="birth_date" name="birth_date" type="date" value="{{ values.get('birth_date') or '' }}"{{ aria(errors, 'birth_date') }}>{{ err(errors, 'birth_date') }}</div>
+    <div class="sm:col-span-2"><label class="label" for="notes">{{ t("opt.notes") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <textarea class="{{ cls(errors, 'notes') }}" id="notes" name="notes" rows="2" maxlength="500"{{ aria(errors, 'notes') }}>{{ values.get('notes') or '' }}</textarea>{{ err(errors, 'notes') }}</div>
+  </div>
+  <div class="flex flex-wrap justify-end gap-2">
+    {% if not c %}<button class="btn-secondary" name="then" value="rx" data-busy="{{ t('common.saving') }}">{{ t("opt.save_then_rx") }}</button>{% endif %}
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("check") }}{{ t("common.save") }}</button>
+  </div>
+</form>
+{% endblock %}

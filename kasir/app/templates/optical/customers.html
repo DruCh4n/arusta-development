@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("opt.customers") }}{% endblock %}
+{% block content %}
+{% call page_header(t("opt.customers"), t("opt.customers_help")) %}
+  <a href="/customers/new" class="btn-primary">{{ icon("user-plus") }}{{ t("opt.new_customer") }}</a>
+{% endcall %}
+<form method="get" class="mb-4 flex max-w-lg gap-2" role="search">
+  <label class="sr-only" for="q">{{ t("common.search") }}</label>
+  <input class="input" id="q" name="q" value="{{ q }}" placeholder="{{ t('opt.search_customer') }}" autocomplete="off">
+  <button class="btn-secondary">{{ icon("magnifying-glass") }}<span class="sr-only">{{ t("common.search") }}</span></button>
+</form>
+{% if not rows %}
+  {{ empty_state("users", t("opt.no_customers_q") if q else t("opt.no_customers"), "/customers/new", t("opt.new_customer")) }}
+{% else %}
+<div class="card overflow-hidden">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("opt.name") }}</th><th>{{ t("opt.phone") }}</th><th>{{ t("opt.birth_date") }}</th><th></th></tr></thead>
+    <tbody>
+    {% for c in rows %}
+      <tr>
+        <td data-label="{{ t('opt.name') }}"><a href="/customers/{{ c.id }}" class="font-medium text-slate-900 hover:text-brand-700">{{ c.name }}</a></td>
+        <td data-label="{{ t('opt.phone') }}" class="font-mono text-sm">{{ c.phone }}</td>
+        <td data-label="{{ t('opt.birth_date') }}" class="text-sm text-slate-600">{{ c.birth_date.strftime("%d-%m-%Y") if c.birth_date else "—" }}</td>
+        <td class="text-right"><a href="/orders/new?customer={{ c.id }}" class="btn-ghost text-sm">{{ icon("plus") }}{{ t("opt.new_order") }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if rows|length >= 100 %}<p class="mt-2 text-xs text-slate-500">{{ t("opt.first_100") }}</p>{% endif %}
+{% endif %}
+{% endblock %}

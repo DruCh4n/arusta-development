@@ -18,8 +18,8 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 6 · Attendance: selfie + GPS clock-in, rotating branch QR, weekly schedules, today's board, monthly recap + CSV, manual entries | ✅ |
 | 7 · Reports & dashboard: KPIs vs previous period, daily / branch / payment / hour charts, day × hour heatmap, best sellers, CSV | ✅ |
 | 8 · Self sign-up, 14-day trial, plans + limits, invoices (bank transfer, admin confirms), platform admin, support mode | ✅ |
-| 9 · Optical module | next |
-| 10 · Demo, phone tunnel, docs | later |
+| 9 · Optical module: customers, prescriptions (append-only), glasses orders with deposit + balance, orders board, WhatsApp "ready" link, A5 lab job sheet | ✅ |
+| 10 · Demo, phone tunnel, docs | next |
 
 ## How it is put together
 
@@ -77,6 +77,16 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   "paid" or deletes; only SECURITY DEFINER `platform_*` functions that check a live platform-admin session can
   confirm, reject, change plans, exempt/suspend a company or set the bank details. Everything is audited in the
   company's own log.
+- **Optical module (`app/services/optical.py`, migration 0008).** Switched on per company (Settings or
+  business type "optical"); otherwise its pages return 404. Customers (phone unique per company), prescriptions
+  that are never edited (a trigger refuses changes; values checked in 0.25 steps, AXIS needed with CYL, PD 40–85
+  in 0.5 steps, in the app *and* the database). A glasses order is an ordinary sale taken with a down payment
+  (`pos.create_sale(..., deposit=True)`): `sales.balance` is what is still owed, and `pos.pay_balance` takes the
+  rest later in whatever shift is open, so each payment counts in the shift it was taken in. Status only moves
+  forward (ordered → in progress → ready → picked up; a trigger enforces it), pickup needs the balance paid,
+  cancelling (manager/owner, with a reason) voids the sale so the frame and lens stock comes back. The order
+  number is the sale's receipt number. `/orders/{id}/sheet` is a one-page A5 job sheet with a QR code; packages
+  are listed with their frame + lenses.
 - **Support mode.** A platform admin can enter a company and see it as its owner (amber banner, exit button);
   employee-only actions (POS, shifts, stock documents, attendance, claiming payment) are blocked. Entering and
   leaving are audited.

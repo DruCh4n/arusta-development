@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria, empty_state with context %}
+{% block title %}{{ t("opt.new_order") }}{% endblock %}
+{% block content %}
+{% call page_header(t("opt.new_order"), (t("opt.order_branch", branch=branch.name) if branch else None)) %}
+  <a href="/orders" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if shift is none %}
+  {{ empty_state("lock-closed", t("opt.need_shift"), "/pos", t("shift.open")) }}
+{% elif customer is none %}
+<section class="card max-w-2xl p-6">
+  <h2 class="mb-1 font-semibold text-slate-900">{{ t("opt.pick_customer") }}</h2>
+  <p class="mb-4 text-sm text-slate-500">{{ t("opt.pick_customer_help") }}</p>
+  <form method="get" class="mb-4 flex gap-2" role="search">
+    <label class="sr-only" for="q">{{ t("common.search") }}</label>
+    <input class="input" id="q" name="q" value="{{ values.get('q') or '' }}" placeholder="{{ t('opt.search_customer') }}" autocomplete="off" autofocus>
+    <button class="btn-secondary">{{ icon("magnifying-glass") }}<span class="sr-only">{{ t("common.search") }}</span></button>
+  </form>
+  {% if customers %}
+  <ul class="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
+    {% for c in customers %}
+    <li><a href="/orders/new?customer={{ c.id }}" class="flex min-h-[48px] items-center justify-between gap-3 px-4 py-2 hover:bg-slate-50">
+      <span class="font-medium text-slate-900">{{ c.name }}</span><span class="font-mono text-sm text-slate-500">{{ c.phone }}</span></a></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-sm text-slate-500">{{ t("opt.no_customers_q") }}</p>{% endif %}
+  <a href="/customers/new" class="btn-secondary mt-4">{{ icon("user-plus") }}{{ t("opt.new_customer") }}</a>
+</section>
+{% elif not form_data["items"] %}
+  {{ empty_state("cube", t("opt.no_products"), "/products/new", t("product.empty_cta")) }}
+{% else %}
+{% if errors %}<div class="mb-4 max-w-4xl rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">
+  {% for k in ("lines", "shift", "payment", "id", "customer_id") %}{% if errors.get(k) %}<p>{{ t(errors[k]) }}</p>{% endif %}{% endfor %}
+  {% if not errors.get("lines") and not errors.get("shift") and not errors.get("payment") %}<p>{{ t("err.form") }}</p>{% endif %}</div>{% endif %}
+<script type="application/json" id="order-data">{{ form_data|tojson }}</script>
+<form method="post" action="/orders/new" class="max-w-4xl space-y-6" novalidate x-data="orderForm()" data-confirm="{{ t('opt.order_confirm') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="id" value="{{ new_id }}">
+  <input type="hidden" name="customer_id" value="{{ customer.id }}">
+
+  <section class="card p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div><p class="text-xs uppercase tracking-wide text-slate-500">{{ t("opt.customer") }}</p>
+        <p class="text-lg font-semibold text-slate-900">{{ customer.name }}</p><p class="font-mono text-sm text-slate-500">{{ customer.phone }}</p></div>
+      <a href="/orders/new" class="btn-ghost text-sm">{{ t("opt.change_customer") }}</a>
+    </div>
+    <fieldset class="mt-5"><legend class="label">{{ t("opt.prescription") }}</legend>
+      {% set chosen = values.get("prescription_id") if values.get("id") else (rxs[0][0].id|string if rxs else "") %}
+      <div class="grid gap-2 sm:grid-cols-2">
+        {% for rx, who in rxs %}
+        <label class="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl p-3 ring-1 ring-slate-200 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-300">
+          <input type="radio" name="prescription_id" value="{{ rx.id }}" class="mt-1 text-brand-600 focus:ring-brand-500" {{ "checked" if chosen == rx.id|string }}>
+          <span class="text-sm"><span class="font-medium">{{ rx.created_at|wib("%d-%m-%Y") }}</span>{% if loop.first %} <span class="chip-emerald">{{ t("opt.latest") }}</span>{% endif %}
+            <span class="block font-mono text-xs text-slate-600">OD {{ fmt(rx.od_sph) or "—" }} / {{ fmt(rx.od_cyl) or "—" }}{% if rx.od_axis is not none %} ×{{ rx.od_axis }}{% endif %} · OS {{ fmt(rx.os_sph) or "—" }} / {{ fmt(rx.os_cyl) or "—" }}{% if rx.os_axis is not none %} ×{{ rx.os_axis }}{% endif %}{% if rx.pd %} · PD {{ rx.pd|qty }}{% endif %}</span></span>
+        </label>
+        {% endfor %}
+        <label class="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl p-3 ring-1 ring-slate-200 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-300">
+          <input type="radio" name="prescription_id" value="" class="text-brand-600 focus:ring-brand-500" {{ "checked" if not chosen }}>
+          <span class="text-sm">{{ t("opt.no_rx_needed") }}</span></label>
+      </div>
+      {{ err(errors, 'prescription_id') }}
+      <a href="/customers/{{ customer.id }}/rx/new" class="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline">+ {{ t("opt.new_rx") }}</a>
+    </fieldset>
+  </section>
+
+  <section class="card space-y-3 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("opt.items") }}</h2>
+    <p class="text-sm text-slate-500">{{ t("opt.items_help") }}</p>
+    <template x-for="(row, i) in rows" :key="row.key">
+      <div class="grid items-end gap-2 sm:grid-cols-[1fr_6rem_9rem_auto]">
+        <div><label class="label" :for="'p-' + row.key">{{ t("stock.product") }}</label>
+          <select class="input" :id="'p-' + row.key" name="product_ids" x-model="row.product_id">
+            <option value="">—</option>
+            <template x-for="p in items" :key="p.id"><option :value="p.id" :selected="p.id === row.product_id" x-text="p.name"></option></template>
+          </select></div>
+        <div><label class="label" :for="'q-' + row.key">{{ t("product.quantity") }}</label>
+          <input class="input text-right tabular-nums" :id="'q-' + row.key" name="quantities" inputmode="decimal" autocomplete="off" x-model="row.quantity"></div>
+        <p class="pb-3 text-right text-sm tabular-nums text-slate-700" x-text="rp(lineTotal(row))"></p>
+        <button type="button" class="btn-ghost px-3 text-rose-700" @click="rows.splice(i, 1)" aria-label="{{ t('product.remove_component') }}">{{ icon("x-mark") }}</button>
+      </div>
+    </template>
+    <button type="button" class="btn-secondary" @click="add()">{{ icon("plus") }}{{ t("stockdoc.add_line") }}</button>
+    <dl class="ml-auto max-w-xs space-y-1 border-t border-slate-100 pt-3 text-sm tabular-nums">
+      <div class="flex justify-between text-base font-bold"><dt>{{ t("pos.total") }}</dt><dd x-text="rp(total())"></dd></div>
+      <p class="text-xs text-slate-500" x-show="tax.mode !== 'none'">{{ t("opt.tax_note") }}</p>
+    </dl>
+  </section>
+
+  <section class="card grid gap-5 p-6 sm:grid-cols-2">
+    <h2 class="font-semibold text-slate-900 sm:col-span-2">{{ t("opt.down_payment") }}</h2>
+    <div><label class="label" for="amount">{{ t("opt.dp_amount") }}</label>
+      <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+        <input class="{{ cls(errors, 'amount') }} pl-10 text-right text-lg tabular-nums" id="amount" name="amount" inputmode="numeric" autocomplete="off" x-model="dp" @input="dp = fmt(dp)" placeholder="0"{{ aria(errors, 'amount') }}></div>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <button type="button" class="btn-ghost px-3 py-1 text-xs ring-1 ring-slate-200" @click="dp = fmt(String(Math.round(total() / 2)))">50%</button>
+        <button type="button" class="btn-ghost px-3 py-1 text-xs ring-1 ring-slate-200" @click="dp = fmt(String(total()))">{{ t("opt.pay_full") }}</button>
+        <button type="button" class="btn-ghost px-3 py-1 text-xs ring-1 ring-slate-200" @click="dp = ''">{{ t("opt.no_dp") }}</button>
+      </div>
+      {{ err(errors, 'amount') }}
+      <p class="mt-2 text-sm">{{ t("opt.balance") }}: <strong class="tabular-nums" :class="balance() > 0 ? 'text-rose-700' : 'text-emerald-700'" x-text="rp(balance())"></strong></p></div>
+    <fieldset x-show="num(dp) > 0"><legend class="label">{{ t("pos.method") }}</legend>
+      <div class="grid grid-cols-2 gap-2">
+        {% for m in methods %}
+        <label class="flex min-h-[44px] items-center gap-2 rounded-xl px-3 ring-1 ring-slate-200 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-300">
+          <input type="radio" name="method" value="{{ m }}" x-model="method" class="text-brand-600 focus:ring-brand-500">
+          <span class="text-sm font-medium">{{ t("pay." ~ m) }}</span></label>
+        {% endfor %}
+      </div>
+      {{ err(errors, 'payment') }}
+      <div class="mt-3" x-show="method === 'cash'"><label class="label" for="tendered">{{ t("pos.tendered") }}</label>
+        <input class="{{ cls(errors, 'tendered') }} text-right tabular-nums" id="tendered" name="tendered" inputmode="numeric" autocomplete="off" x-model="tendered" @input="tendered = fmt(tendered)" :placeholder="fmt(String(num(dp)))"{{ aria(errors, 'tendered') }}>
+        <p class="mt-1 text-sm text-slate-600" x-show="num(tendered) > num(dp)">{{ t("pos.change") }}: <strong class="tabular-nums" x-text="rp(num(tendered) - num(dp))"></strong></p>
+        {{ err(errors, 'tendered') }}</div>
+      <div class="mt-3" x-show="method === 'transfer' || method === 'card'"><label class="label" for="reference">{{ t("pos.reference") }}</label>
+        <input class="{{ cls(errors, 'reference') }}" id="reference" name="reference" maxlength="60" value="{{ values.get('reference') or '' }}"{{ aria(errors, 'reference') }}>{{ err(errors, 'reference') }}</div>
+    </fieldset>
+  </section>
+
+  <section class="card grid gap-5 p-6 sm:grid-cols-2">
+    <div><label class="label" for="promised_date">{{ t("opt.promised") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'promised_date') }}" id="promised_date" name="promised_date" type="date" min="{{ today.isoformat() }}" value="{{ values.get('promised_date') or '' }}"{{ aria(errors, 'promised_date') }}>{{ err(errors, 'promised_date') }}</div>
+    <div class="sm:col-span-2"><label class="label" for="notes">{{ t("opt.lab_notes") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <textarea class="{{ cls(errors, 'notes') }}" id="notes" name="notes" rows="2" maxlength="500" placeholder="{{ t('opt.lab_notes_ph') }}"{{ aria(errors, 'notes') }}>{{ values.get('notes') or '' }}</textarea>{{ err(errors, 'notes') }}</div>
+  </section>
+  <div class="flex justify-end gap-2">
+    <a href="/orders" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("check-circle") }}{{ t("opt.save_order") }}</button>
+  </div>
+</form>
+<script type="application/json" id="order-values">{{ {"amount": values.get("amount") or "", "method": values.get("method") or "cash", "tendered": values.get("tendered") or ""}|tojson }}</script>
+<script>
+  function orderForm() {
+    const data = JSON.parse(document.getElementById('order-data').textContent);
+    const prev = JSON.parse(document.getElementById('order-values').textContent);
+    const fmt = (s) => String(s || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const num = (s) => +String(s || '').replace(/\D/g, '') || 0;
+    let n = 0;
+    const rows = data.rows.length ? data.rows : [{ product_id: '', quantity: '1' }];
+    return {
+      items: data.items, tax: data.tax,
+      rows: rows.map((r) => ({ ...r, key: n++ })),
+      dp: fmt(prev.amount), method: prev.method, tendered: fmt(prev.tendered),
+      fmt, num,
+      add() { this.rows.push({ product_id: '', quantity: '1', key: n++ }); },
+      lineTotal(r) {
+        const p = this.items.find((x) => x.id === r.product_id);
+        const q = parseFloat(String(r.quantity || '0').replace(',', '.')) || 0;
+        return p ? Math.round(p.price * q) : 0;
+      },
+      total() {
+        const sub = this.rows.reduce((s, r) => s + this.lineTotal(r), 0);
+        const rate = parseFloat(this.tax.rate) || 0;
+        return this.tax.mode === 'exclusive' ? sub + Math.round(sub * rate / 100) : sub;
+      },
+      balance() { return Math.max(0, this.total() - num(this.dp)); },
+      rp(v) { return 'Rp ' + (fmt(String(v)) || '0'); },
+    };
+  }
+</script>
+{% endif %}
+{% endblock %}

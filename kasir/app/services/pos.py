@@ -91,7 +91,27 @@ def _money(v, key: str, errors: dict) -> int:
     return n
 
 
-def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
+def _payment_fields(pay: dict, amount: int, errors: dict) -> tuple[str | None, str, int | None]:
+    """Method, reference and cash tendered for a payment of `amount`. Nothing is needed for a zero payment."""
+    method = pay.get("method")
+    reference = str(pay.get("reference") or "").strip()
+    if amount == 0:
+        return None, "", None
+    if method not in METHODS:
+        raise Invalid({"payment": "err.pay_method"})
+    tendered = None
+    if method == "cash":
+        tendered = _money(pay.get("tendered") if pay.get("tendered") not in (None, "") else amount, "tendered", errors)
+        if tendered < amount:
+            errors["tendered"] = "err.not_enough_cash"
+    elif method in ("transfer", "card") and not reference:
+        errors["reference"] = "err.reference_needed"
+    if len(reference) > 60:
+        errors["reference"] = "err.too_long"
+    return method, reference, tendered
+
+
+def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False) -> tuple[Sale, bool]:
     """Returns (sale, created). payload:
     {id, lines: [{product_id, quantity, discount}], order_discount, note,
      payment: {method, tendered, reference}}. Online, prices sent by the tablet are ignored.
@@ -99,7 +119,10 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
     Offline sales (synced later from the tablet's outbox) add: offline: true, shift_id, sold_at (tablet time),
     offline_ref (temporary receipt number), lines[].unit_price, totals {tax, total} and tax {mode, rate, name}.
     The customer already paid, so the price actually charged is kept; if it differs from today's price
-    the sale is flagged price_mismatch for the reports."""
+    the sale is flagged price_mismatch for the reports.
+
+    deposit=True (optical orders only, never from the tablet): payment.amount is a down payment from 0 to the
+    total; the rest is kept as sales.balance and paid later with pay_balance()."""
     actor.require(*shifts.SELLERS)
     actor.require_employee()
     try:
@@ -113,7 +136,7 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
             raise Invalid({"id": "err.sale_id"})
         return existing, False
 
-    offline = payload.get("offline") is True
+    offline = payload.get("offline") is True and not deposit
     if not offline:  # an expired subscription stops new sales; sales already made offline are still accepted
         from .billing import require_can_sell
 
@@ -213,27 +236,22 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
             raise Invalid({"totals": "err.totals"})  # the tablet and the server disagree on the sum: never guess
 
     pay = payload.get("payment") or {}
-    method = pay.get("method")
-    if method not in METHODS:
-        raise Invalid({"payment": "err.pay_method"})
-    reference = str(pay.get("reference") or "").strip()
-    tendered = None
-    if method == "cash":
-        tendered = _money(pay.get("tendered") if pay.get("tendered") not in (None, "") else t.total, "tendered", errors)
-        if tendered < t.total:
-            errors["tendered"] = "err.not_enough_cash"
-    elif method in ("transfer", "card") and not reference:
-        errors["reference"] = "err.reference_needed"
-    if len(reference) > 60:
-        errors["reference"] = "err.too_long"
+    amount = t.total
+    if deposit:
+        amount = _money(pay.get("amount"), "amount", errors)
+        if amount > t.total:
+            errors["amount"] = "err.dp_too_big"
+        if errors:
+            raise Invalid(errors)
+    method, reference, tendered = _payment_fields(pay, amount, errors)
     if errors:
         raise Invalid(errors)
-    change = (tendered - t.total) if tendered is not None else 0
+    change = (tendered - amount) if tendered is not None else 0
 
     receipt_no = db.scalar(text("select next_receipt_number(:b, coalesce(:at, now()))"), {"b": branch_id, "at": sold_at})
     sale = Sale(id=sale_id, company_id=actor.company_id, branch_id=branch_id, shift_id=shift.id, cashier_id=actor.id,
                 receipt_no=receipt_no, subtotal=subtotal, order_discount=order_discount, tax=t.tax, total=t.total,
-                paid=t.total, change_given=change, balance=0, tax_mode=tax_mode, tax_rate=tax_rate,
+                paid=amount, change_given=change, balance=t.total - amount, tax_mode=tax_mode, tax_rate=tax_rate,
                 tax_name=tax_name, note=note, offline=offline, offline_ref=offline_ref, price_mismatch=mismatch)
     if sold_at is not None:
         sale.sold_at = sold_at
@@ -244,14 +262,48 @@ def create_sale(db: Session, actor: Actor, payload: dict) -> tuple[Sale, bool]:
     except IntegrityError:
         raise Invalid({"id": "err.sale_id"}) from None  # same id in another company (or a race): never merge
     db.add_all(lines)
-    if t.total > 0:
-        db.add(Payment(company_id=actor.company_id, sale_id=sale_id, shift_id=shift.id, method=method, amount=t.total,
+    if amount > 0:
+        db.add(Payment(company_id=actor.company_id, sale_id=sale_id, shift_id=shift.id, method=method, amount=amount,
                        tendered=tendered, reference=reference, created_by=actor.id))
     db.flush()
     used = stock.usage(db, [(ln.product_id, ln.quantity) for ln in lines])
     stock.post(db, actor, actor.company_id, branch_id, {k: -v for k, v in used.items()}, "sale", "sale", sale_id)
     db.refresh(sale)
     return sale, True
+
+
+def pay_balance(db: Session, actor: Actor, sale_id: uuid.UUID, pay: dict) -> Payment:
+    """Take (part of) what is still owed on a deposit sale, in the actor's open shift (any branch they work in).
+    pay: {method, amount, tendered, reference}. Returns the payment; the change is amount tendered - amount."""
+    actor.require(*shifts.SELLERS)
+    actor.require_employee()
+    s = db.scalar(select(Sale).where(Sale.id == sale_id).with_for_update())
+    if s is None or not actor.can_branch(s.branch_id):
+        raise NotFound()
+    if s.status != "completed" or s.balance <= 0:
+        raise Invalid({"amount": "err.nothing_owed"})
+    shift = shifts.current(db, actor)
+    if shift is None:
+        raise Invalid({"shift": "err.no_shift"})
+    errors: dict[str, str] = {}
+    amount = _money(pay.get("amount") if pay.get("amount") not in (None, "") else s.balance, "amount", errors)
+    if not errors and not 0 < amount <= s.balance:
+        errors["amount"] = "err.pay_amount"
+    if errors:
+        raise Invalid(errors)
+    method, reference, tendered = _payment_fields(pay, amount, errors)
+    if errors:
+        raise Invalid(errors)
+    p = Payment(company_id=s.company_id, sale_id=s.id, shift_id=shift.id, method=method, amount=amount,
+                tendered=tendered, reference=reference, created_by=actor.id,
+                created_at=func.clock_timestamp())  # keeps several payments in one transaction in order
+    db.add(p)
+    s.paid, s.balance = s.paid + amount, s.balance - amount
+    db.flush()
+    db.expire(s, ["payments"])
+    audit.record(db, actor, "pay_balance", "sale", s.id, after={"amount": amount, "method": method,
+                                                               "balance": s.balance, "receipt_no": s.receipt_no})
+    return p
 
 
 def get_sale(db: Session, actor: Actor, sale_id: uuid.UUID) -> Sale:

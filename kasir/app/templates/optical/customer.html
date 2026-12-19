@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% from "optical/_bits.html" import status_chip, rx_table with context %}
+{% block title %}{{ c.name }}{% endblock %}
+{% block content %}
+{% call page_header(c.name, c.phone ~ (" · " ~ c.birth_date.strftime("%d-%m-%Y") if c.birth_date else "")) %}
+  <a href="/customers" class="btn-secondary">{{ t("common.back") }}</a>
+  <a href="/customers/{{ c.id }}/edit" class="btn-secondary">{{ icon("pencil-square") }}{{ t("common.edit") }}</a>
+  <a href="/orders/new?customer={{ c.id }}" class="btn-primary">{{ icon("plus") }}{{ t("opt.new_order") }}</a>
+{% endcall %}
+{% if c.notes %}<p class="mb-6 max-w-3xl rounded-xl bg-slate-50 p-3 text-sm text-slate-600 ring-1 ring-slate-200">{{ c.notes }}</p>{% endif %}
+<div class="grid gap-6 xl:grid-cols-2">
+  <section>
+    <div class="mb-3 flex items-center justify-between gap-2">
+      <h2 class="font-semibold text-slate-900">{{ t("opt.prescriptions") }}</h2>
+      <a href="/customers/{{ c.id }}/rx/new" class="btn-secondary text-sm">{{ icon("plus") }}{{ t("opt.new_rx") }}</a>
+    </div>
+    {% if not rxs %}
+      {{ empty_state("eye", t("opt.no_rx"), "/customers/" ~ c.id ~ "/rx/new", t("opt.new_rx")) }}
+    {% else %}
+    <div class="space-y-4">
+      {% for rx, who in rxs %}
+      <article class="card p-5 {{ 'opacity-80' if not loop.first }}">
+        <p class="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          {% if loop.first %}<span class="chip-emerald">{{ t("opt.latest") }}</span>{% endif %}
+          {{ rx.created_at|wib }} · {{ who }}</p>
+        {{ rx_table(rx, fmt) }}
+      </article>
+      {% endfor %}
+      <p class="text-xs text-slate-500">{{ t("opt.rx_append_only") }}</p>
+    </div>
+    {% endif %}
+  </section>
+  <section>
+    <h2 class="mb-3 font-semibold text-slate-900">{{ t("opt.orders") }}</h2>
+    {% if not orders %}
+      {{ empty_state("shopping-bag", t("opt.no_orders_customer")) }}
+    {% else %}
+    <div class="card overflow-hidden">
+      <table class="table-stack">
+        <thead><tr><th>{{ t("opt.order_no") }}</th><th>{{ t("opt.status") }}</th><th class="text-right">{{ t("pos.total") }}</th><th class="text-right">{{ t("opt.balance") }}</th></tr></thead>
+        <tbody>
+        {% for r in orders %}
+          <tr>
+            <td data-label="{{ t('opt.order_no') }}"><a href="/orders/{{ r.order.id }}" class="font-mono text-sm font-medium text-slate-900 hover:text-brand-700">{{ r.receipt_no }}</a>
+              <span class="block text-xs text-slate-500">{{ r.order.created_at|wib }}</span></td>
+            <td data-label="{{ t('opt.status') }}">{{ status_chip(r.order.status, r.overdue) }}</td>
+            <td data-label="{{ t('pos.total') }}" class="whitespace-nowrap text-right tabular-nums">{{ r.total|rupiah }}</td>
+            <td data-label="{{ t('opt.balance') }}" class="whitespace-nowrap text-right tabular-nums {{ 'font-semibold text-rose-700' if r.balance and r.order.status != 'cancelled' }}">{{ r.balance|rupiah if r.order.status != "cancelled" else "—" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

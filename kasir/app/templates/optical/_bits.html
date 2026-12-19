@@ -1,0 +1,25 @@
+{# Optical helpers: status chip and the prescription table. #}
+{% macro status_chip(status, overdue=False) -%}
+{%- set c = {"ordered": "chip-slate", "in_progress": "chip-sky", "ready": "chip-emerald", "picked_up": "chip-violet", "cancelled": "chip-rose"} -%}
+<span class="{{ c.get(status, 'chip-slate') }}">{{ t("ost." ~ status) }}</span>{% if overdue %} <span class="chip-amber">{{ icon("clock", "h-3.5 w-3.5") }}{{ t("ost.late") }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro rx_table(rx, fmt, compact=False) %}
+<table class="w-full text-sm tabular-nums {{ 'rx-print' if compact }}">
+  <thead><tr class="text-xs uppercase tracking-wide text-slate-500">
+    <th class="py-1.5 pr-2 text-left"></th><th class="px-2 py-1.5 text-right">SPH</th><th class="px-2 py-1.5 text-right">CYL</th>
+    <th class="px-2 py-1.5 text-right">AXIS</th><th class="px-2 py-1.5 text-right">ADD</th></tr></thead>
+  <tbody class="divide-y divide-slate-100 font-mono">
+    {% for eye in ("od", "os") %}
+    <tr><th scope="row" class="py-1.5 pr-2 text-left font-sans font-semibold text-slate-900">{{ eye|upper }} <span class="font-normal text-slate-500">({{ t("opt.eye." ~ eye) }})</span></th>
+      <td class="px-2 py-1.5 text-right">{{ fmt(rx[eye ~ "_sph"]) or "—" }}</td>
+      <td class="px-2 py-1.5 text-right">{{ fmt(rx[eye ~ "_cyl"]) or "—" }}</td>
+      <td class="px-2 py-1.5 text-right">{{ rx[eye ~ "_axis"] if rx[eye ~ "_axis"] is not none else "—" }}{% if rx[eye ~ "_axis"] is not none %}°{% endif %}</td>
+      <td class="px-2 py-1.5 text-right">{{ fmt(rx[eye ~ "_add"]) or "—" }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="mt-2 text-sm"><span class="text-slate-500">PD</span> <span class="font-mono font-semibold">{{ rx.pd|qty if rx.pd is not none else "—" }}{% if rx.pd is not none %} mm{% endif %}</span>
+  <span class="ml-3 text-slate-500">{{ t("opt.src." ~ rx.source) }}{% if rx.examiner %} · {{ rx.examiner }}{% endif %}</span></p>
+{% if rx.notes %}<p class="mt-1 text-sm text-slate-600">{{ rx.notes }}</p>{% endif %}
+{% endmacro %}

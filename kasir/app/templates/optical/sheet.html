@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  {% include "_head.html" %}
+  <title>{{ t("opt.job_sheet") }} {{ v.sale.receipt_no }} · {{ t("app.name") }}</title>
+  <style>
+    @page { size: A5 portrait; margin: 8mm; }
+    .sheet { width: 148mm; min-height: 210mm; }
+    @media print {
+      body { background: #fff !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      .sheet { width: auto; min-height: 0; box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
+      .sheet, .sheet * { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="min-h-full bg-slate-100 py-6 text-[11px] leading-snug text-black">
+{% set o = v.order %}{% set sale = v.sale %}
+<div class="no-print mx-auto mb-4 flex max-w-xl flex-wrap justify-center gap-2 px-4 text-sm">
+  <a href="/orders/{{ o.id }}" class="btn-secondary">{{ t("common.back") }}</a>
+  <button type="button" class="btn-primary" onclick="window.print()">{{ icon("printer") }}{{ t("opt.print_sheet") }}</button>
+</div>
+<main class="sheet mx-auto bg-white p-[8mm] shadow">
+  <header class="flex items-start justify-between gap-4 border-b-2 border-black pb-2">
+    <div>
+      <p class="text-[10px] uppercase tracking-widest">{{ t("opt.job_sheet") }}</p>
+      <p class="font-mono text-lg font-bold">{{ sale.receipt_no }}</p>
+      <p>{{ v.company.name }} · {{ v.branch.name }}</p>
+      <p>{{ t("opt.ordered_on") }}: {{ o.created_at|wib }}</p>
+    </div>
+    <div class="h-[26mm] w-[26mm] shrink-0" id="qr" data-qr="{{ sale.receipt_no }}" role="img" aria-label="QR {{ sale.receipt_no }}"></div>
+  </header>
+
+  <section class="mt-3 grid grid-cols-2 gap-3">
+    <div><p class="text-[10px] uppercase text-slate-600">{{ t("opt.customer") }}</p>
+      <p class="text-sm font-bold">{{ v.customer.name }}</p><p class="font-mono">{{ v.customer.phone }}</p></div>
+    <div class="text-right"><p class="text-[10px] uppercase text-slate-600">{{ t("opt.promised") }}</p>
+      <p class="text-sm font-bold">{{ o.promised_date.strftime("%d-%m-%Y") if o.promised_date else "—" }}</p></div>
+  </section>
+
+  <section class="mt-3">
+    <p class="mb-1 text-[10px] uppercase text-slate-600">{{ t("opt.prescription") }}{% if v.rx %} · {{ v.rx.created_at|wib("%d-%m-%Y") }} · {{ t("opt.src." ~ v.rx.source) }}{% if v.rx.examiner %} ({{ v.rx.examiner }}){% endif %}{% endif %}</p>
+    {% if v.rx %}
+    <table class="w-full border-collapse border border-black text-center font-mono text-[12px]">
+      <thead><tr class="bg-slate-100 font-sans text-[10px]"><th class="border border-black px-1 py-1"></th><th class="border border-black px-1">SPH</th><th class="border border-black px-1">CYL</th><th class="border border-black px-1">AXIS</th><th class="border border-black px-1">ADD</th></tr></thead>
+      <tbody>
+        {% for eye in ("od", "os") %}
+        <tr><th class="border border-black px-1 py-1.5 font-sans">{{ eye|upper }} <span class="font-normal">({{ t("opt.eye." ~ eye) }})</span></th>
+          <td class="border border-black">{{ fmt(v.rx[eye ~ "_sph"]) or "—" }}</td><td class="border border-black">{{ fmt(v.rx[eye ~ "_cyl"]) or "—" }}</td>
+          <td class="border border-black">{{ v.rx[eye ~ "_axis"] if v.rx[eye ~ "_axis"] is not none else "—" }}</td><td class="border border-black">{{ fmt(v.rx[eye ~ "_add"]) or "—" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="mt-1 text-sm"><strong>PD:</strong> <span class="font-mono">{{ v.rx.pd|qty if v.rx.pd is not none else "—" }}{% if v.rx.pd is not none %} mm{% endif %}</span></p>
+    {% else %}<p>{{ t("opt.no_rx_needed") }}</p>{% endif %}
+  </section>
+
+  <section class="mt-3">
+    <p class="mb-1 text-[10px] uppercase text-slate-600">{{ t("opt.items") }}</p>
+    <table class="w-full border-collapse text-left">
+      <tbody>
+      {% for jl in v.lines %}
+        {% if jl.parts %}
+          <tr class="border-t border-slate-300"><td class="py-1 font-bold" colspan="2">{{ jl.name }}{% if jl.quantity != 1 %} ×{{ jl.quantity|qty }}{% endif %}</td></tr>
+          {% for n, q, u in jl.parts %}<tr><td class="py-0.5 pl-4">☐ {{ n }}</td><td class="text-right">{{ (q * jl.quantity)|qty }} {{ u }}</td></tr>{% endfor %}
+        {% else %}
+          <tr class="border-t border-slate-300"><td class="py-1">☐ <strong>{{ jl.name }}</strong></td><td class="text-right">{{ jl.quantity|qty }} {{ jl.unit }}</td></tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="mt-3 min-h-[16mm] rounded border border-black p-2">
+    <p class="text-[10px] uppercase text-slate-600">{{ t("opt.lab_notes") }}</p>
+    <p class="whitespace-pre-line">{{ o.notes or "" }}</p>
+  </section>
+
+  <section class="mt-3 grid grid-cols-2 gap-4">
+    <div><p class="text-[10px] uppercase text-slate-600">{{ t("opt.created_by") }}</p><p class="font-medium">{{ v.created_by }}</p></div>
+    <div><p class="text-[10px] uppercase text-slate-600">{{ t("opt.signature") }}</p><div class="mt-1 h-[16mm] border-b border-black"></div></div>
+  </section>
+</main>
+<script src="{{ asset('vendor/qrcode.js') }}"></script>
+<script>
+  (function () {
+    const el = document.getElementById('qr');
+    const q = window.qrcode(0, 'M');
+    q.addData(el.dataset.qr); q.make();
+    el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  })();
+</script>
+</body>
+</html>

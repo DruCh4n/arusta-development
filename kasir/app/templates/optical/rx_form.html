@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("opt.new_rx") }}{% endblock %}
+{% block content %}
+{% call page_header(t("opt.new_rx"), c.name ~ " · " ~ c.phone) %}
+  <a href="/customers/{{ c.id }}" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if errors %}<div class="mb-4 max-w-3xl rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
+<form method="post" class="max-w-3xl space-y-6" novalidate data-source="{{ values.get('source') or 'exam' }}" x-data="{ source: $el.dataset.source }">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card p-6">
+    <p class="mb-4 text-sm text-slate-500">{{ t("opt.rx_help") }}</p>
+    <div class="overflow-x-auto">
+    <table class="w-full min-w-[30rem] text-sm">
+      <thead><tr class="text-xs uppercase tracking-wide text-slate-500">
+        <th class="pb-2 text-left"></th><th class="px-1 pb-2">SPH</th><th class="px-1 pb-2">CYL</th><th class="px-1 pb-2">AXIS (0–180)</th><th class="px-1 pb-2">ADD</th></tr></thead>
+      <tbody>
+      {% for eye in ("od", "os") %}
+        <tr>
+          <th scope="row" class="py-1 pr-3 text-left font-semibold text-slate-900">{{ eye|upper }}<span class="block text-xs font-normal text-slate-500">{{ t("opt.eye." ~ eye) }}</span></th>
+          {% for f, ph, mode in (("sph", "-1.25", "decimal"), ("cyl", "-0.50", "decimal"), ("axis", "180", "numeric"), ("add", "+1.50", "decimal")) %}
+          {% set n = eye ~ "_" ~ f %}
+          <td class="px-1 py-1 align-top"><input class="{{ cls(errors, n) }} text-right font-mono tabular-nums" name="{{ n }}" id="{{ n }}" inputmode="{{ mode }}" autocomplete="off" placeholder="{{ ph }}" value="{{ values.get(n) or '' }}" aria-label="{{ eye|upper }} {{ f|upper }}"{{ aria(errors, n) }}>{{ err(errors, n) }}</td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="mt-2 text-xs text-slate-500">{{ t("opt.rx_steps") }}</p>
+    <div class="mt-5 max-w-[12rem]"><label class="label" for="pd">PD (mm)</label>
+      <input class="{{ cls(errors, 'pd') }} text-right font-mono" id="pd" name="pd" inputmode="decimal" autocomplete="off" placeholder="62.5" value="{{ values.get('pd') or '' }}"{{ aria(errors, 'pd') }}>
+      <p class="mt-1 text-xs text-slate-500">{{ t("opt.pd_help") }}</p>{{ err(errors, 'pd') }}</div>
+  </section>
+  <section class="card grid gap-5 p-6 sm:grid-cols-2">
+    <fieldset class="sm:col-span-2"><legend class="label">{{ t("opt.source") }}</legend>
+      <div class="flex flex-wrap gap-3">
+        {% for s in ("exam", "external") %}
+        <label class="flex min-h-[44px] items-center gap-2 rounded-xl px-3 ring-1 ring-slate-200 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-300">
+          <input type="radio" name="source" value="{{ s }}" x-model="source" class="text-brand-600 focus:ring-brand-500" {{ "checked" if (values.get('source') or 'exam') == s }}>
+          <span class="text-sm font-medium">{{ t("opt.src." ~ s) }}</span></label>
+        {% endfor %}
+      </div>{{ err(errors, 'source') }}</fieldset>
+    <div x-show="source === 'exam'"><label class="label" for="examiner">{{ t("opt.examiner") }}</label>
+      <input class="{{ cls(errors, 'examiner') }}" id="examiner" name="examiner" maxlength="80" value="{{ values.get('examiner') or '' }}"{{ aria(errors, 'examiner') }}>{{ err(errors, 'examiner') }}</div>
+    <div x-show="source === 'external'" x-cloak><p class="text-sm text-slate-500">{{ t("opt.external_help") }}</p></div>
+    <div class="sm:col-span-2"><label class="label" for="notes">{{ t("opt.notes") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <textarea class="{{ cls(errors, 'notes') }}" id="notes" name="notes" rows="2" maxlength="500"{{ aria(errors, 'notes') }}>{{ values.get('notes') or '' }}</textarea>{{ err(errors, 'notes') }}</div>
+  </section>
+  <div class="flex justify-end gap-2">
+    <a href="/customers/{{ c.id }}" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("check") }}{{ t("opt.save_rx") }}</button>
+  </div>
+</form>
+{% endblock %}

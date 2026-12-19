@@ -1,0 +1,207 @@
+"""Optical store pages: customers + prescriptions, the orders board, an order, and the A5 lab job sheet."""
+import uuid
+
+from fastapi import APIRouter, Depends, Request
+
+from ..actor import Invalid, NotFound
+from ..models import Branch
+from ..services import branches, optical, pos, shifts
+from ..web import Ctx, form_dict, redirect, render, user_ctx
+
+router = APIRouter()
+
+
+def _list(v) -> list:
+    return [] if v is None else (v if isinstance(v, list) else [v])
+
+
+# ── Customers ─────────────────────────────────────────────────────────────
+@router.get("/customers")
+def customer_list(q: str = "", ctx: Ctx = Depends(user_ctx)):
+    rows = optical.search_customers(ctx.db, ctx.actor, q)
+    return render(ctx, "optical/customers.html", rows=rows, q=q)
+
+
+@router.get("/customers/new")
+def customer_new(ctx: Ctx = Depends(user_ctx)):
+    optical.require(ctx.db, ctx.actor)
+    return render(ctx, "optical/customer_form.html", c=None, values={}, errors={})
+
+
+@router.post("/customers/new")
+async def customer_create(request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        c = optical.create_customer(ctx.db, ctx.actor, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        return render(ctx, "optical/customer_form.html", status_code=422, c=None, values=f, errors=e.errors)
+    ctx.db.commit()
+    nxt = "/rx/new" if f.get("then") == "rx" else ""
+    return redirect(ctx, f"/customers/{c.id}{nxt}", ctx.t("opt.customer_saved"))
+
+
+@router.get("/customers/{customer_id}")
+def customer_detail(customer_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    c = optical.get_customer(ctx.db, ctx.actor, customer_id)
+    return render(ctx, "optical/customer.html", c=c, rxs=optical.prescriptions(ctx.db, ctx.actor, c.id),
+                  orders=optical.customer_orders(ctx.db, ctx.actor, c.id), fmt=optical.fmt_power)
+
+
+@router.get("/customers/{customer_id}/edit")
+def customer_edit(customer_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    c = optical.get_customer(ctx.db, ctx.actor, customer_id)
+    values = {"name": c.name, "phone": c.phone, "birth_date": c.birth_date.isoformat() if c.birth_date else "", "notes": c.notes}
+    return render(ctx, "optical/customer_form.html", c=c, values=values, errors={})
+
+
+@router.post("/customers/{customer_id}/edit")
+async def customer_update(customer_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        c = optical.update_customer(ctx.db, ctx.actor, customer_id, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        c = optical.get_customer(ctx.db, ctx.actor, customer_id)
+        return render(ctx, "optical/customer_form.html", status_code=422, c=c, values=f, errors=e.errors)
+    ctx.db.commit()
+    return redirect(ctx, f"/customers/{c.id}", ctx.t("opt.customer_saved"))
+
+
+@router.get("/customers/{customer_id}/rx/new")
+def rx_new(customer_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    c = optical.get_customer(ctx.db, ctx.actor, customer_id)
+    return render(ctx, "optical/rx_form.html", c=c, values={"source": "exam"}, errors={})
+
+
+@router.post("/customers/{customer_id}/rx/new")
+async def rx_create(customer_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        optical.create_prescription(ctx.db, ctx.actor, customer_id, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        c = optical.get_customer(ctx.db, ctx.actor, customer_id)
+        return render(ctx, "optical/rx_form.html", status_code=422, c=c, values=f, errors=e.errors)
+    ctx.db.commit()
+    return redirect(ctx, f"/customers/{customer_id}", ctx.t("opt.rx_saved"))
+
+
+# ── Orders ────────────────────────────────────────────────────────────────
+@router.get("/orders")
+def order_board(status: str = "open", branch: str = "", q: str = "", ctx: Ctx = Depends(user_ctx)):
+    optical.require(ctx.db, ctx.actor)
+    mine = branches.visible(ctx.db, ctx.actor)
+    chosen = next((b for b in mine if str(b.id) == branch), None)
+    if status not in (*optical.STATUSES, "open", "late", "all"):
+        status = "open"
+    rows, counts = optical.board(ctx.db, ctx.actor, status, chosen.id if chosen else None, q)
+    return render(ctx, "optical/orders.html", rows=rows, counts=counts, status=status, branches=mine, branch=chosen, q=q,
+                  limit=optical.BOARD_LIMIT)
+
+
+def _order_form(ctx: Ctx, values: dict, errors: dict, status_code: int = 200):
+    optical.require(ctx.db, ctx.actor)
+    shift = shifts.current(ctx.db, ctx.actor)
+    customer, rxs, customers = None, [], []
+    cid = values.get("customer_id") or ""
+    if cid:
+        try:
+            customer = optical.get_customer(ctx.db, ctx.actor, cid)
+            rxs = optical.prescriptions(ctx.db, ctx.actor, customer.id)
+        except NotFound:
+            customer = None
+    if customer is None:
+        customers = optical.search_customers(ctx.db, ctx.actor, values.get("q") or "", limit=30)
+    data = None
+    if shift is not None and customer is not None:
+        items = pos.pos_items(ctx.db, ctx.actor, shift.branch_id)
+        c = ctx.company
+        data = {"items": [{"id": i.id, "name": i.name, "price": i.price, "unit": i.unit} for i in items],
+                "tax": {"mode": c.tax_mode, "rate": str(c.tax_rate)},
+                "rows": [{"product_id": p, "quantity": q} for p, q in zip(_list(values.get("product_ids")),
+                                                                         _list(values.get("quantities")))]}
+    branch = ctx.db.get(Branch, shift.branch_id) if shift else None
+    return render(ctx, "optical/order_form.html", status_code=status_code, shift=shift, branch=branch, customer=customer,
+                  rxs=rxs, customers=customers, values=values, errors=errors, form_data=data, fmt=optical.fmt_power,
+                  methods=pos.METHODS, new_id=values.get("id") or str(uuid.uuid4()), today=optical.today())
+
+
+@router.get("/orders/new")
+def order_new(customer: str = "", q: str = "", ctx: Ctx = Depends(user_ctx)):
+    return _order_form(ctx, {"customer_id": customer, "q": q}, {})
+
+
+@router.post("/orders/new")
+async def order_create(request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    lines = [{"product_id": p, "quantity": q} for p, q in zip(_list(f.get("product_ids")), _list(f.get("quantities"))) if p]
+    data = {"id": f.get("id"), "customer_id": f.get("customer_id"), "prescription_id": f.get("prescription_id") or None,
+            "lines": lines, "promised_date": f.get("promised_date"), "notes": f.get("notes"),
+            "payment": {"method": f.get("method"), "amount": f.get("amount"), "tendered": f.get("tendered"),
+                        "reference": f.get("reference")}}
+    try:
+        o = optical.create_order(ctx.db, ctx.actor, data)
+    except Invalid as e:
+        ctx.db.rollback()
+        return _order_form(ctx, f, e.errors, 422)
+    ctx.db.commit()
+    return redirect(ctx, f"/orders/{o.id}", ctx.t("opt.order_saved"))
+
+
+def _order_page(ctx: Ctx, order_id, errors: dict | None = None, values: dict | None = None, status_code: int = 200):
+    v = optical.view(ctx.db, ctx.actor, order_id)
+    return render(ctx, "optical/order.html", status_code=status_code, v=v, errors=errors or {}, values=values or {},
+                  shift=shifts.current(ctx.db, ctx.actor), methods=pos.METHODS, fmt=optical.fmt_power,
+                  flow=optical.FLOW)
+
+
+@router.get("/orders/{order_id}")
+def order_detail(order_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    return _order_page(ctx, order_id)
+
+
+@router.post("/orders/{order_id}/status")
+async def order_status(order_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        o = optical.set_status(ctx.db, ctx.actor, order_id, str(f.get("status") or ""))
+    except Invalid as e:
+        ctx.db.rollback()
+        return _order_page(ctx, order_id, e.errors, status_code=422)
+    ctx.db.commit()
+    return redirect(ctx, f"/orders/{order_id}", ctx.t("opt.status_saved", status=ctx.t("ost." + o.status)))
+
+
+@router.post("/orders/{order_id}/pay")
+async def order_pay(order_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        p = optical.pay(ctx.db, ctx.actor, order_id, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        return _order_page(ctx, order_id, e.errors, f, 422)
+    ctx.db.commit()
+    change = (p.tendered - p.amount) if p.tendered else 0
+    msg = ctx.t("opt.paid_msg", amount=f"Rp {p.amount:,}".replace(",", "."))
+    if change:
+        msg += " " + ctx.t("opt.change", amount=f"Rp {change:,}".replace(",", "."))
+    return redirect(ctx, f"/orders/{order_id}", msg)
+
+
+@router.post("/orders/{order_id}/cancel")
+async def order_cancel(order_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        optical.cancel_order(ctx.db, ctx.actor, order_id, str(f.get("reason") or ""))
+    except Invalid as e:
+        ctx.db.rollback()
+        return _order_page(ctx, order_id, e.errors, f, 422)
+    ctx.db.commit()
+    return redirect(ctx, f"/orders/{order_id}", ctx.t("opt.cancelled"))
+
+
+@router.get("/orders/{order_id}/sheet")
+def order_sheet(order_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    v = optical.view(ctx.db, ctx.actor, order_id)
+    return render(ctx, "optical/sheet.html", v=v, fmt=optical.fmt_power)

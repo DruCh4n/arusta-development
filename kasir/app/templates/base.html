@@ -39,6 +39,10 @@
       {% if role in ("owner", "manager", "cashier") %}
         {{ nav("/pos", "shopping-cart", t("nav.pos")) }}
         {{ nav("/menu", "book-open", t("nav.menu")) }}
+        {% if company and company.feature_optical %}
+          {{ nav("/orders", "eye", t("nav.orders")) }}
+          {{ nav("/customers", "users", t("nav.customers")) }}
+        {% endif %}
       {% endif %}
       {{ nav("/attendance", "finger-print", t("nav.attendance")) }}
       {% if role in ("owner", "manager") %}

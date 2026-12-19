@@ -401,3 +401,60 @@ class Invoice(Base):
     period_start: Mapped[datetime | None] = mapped_column()
     period_end: Mapped[datetime | None] = mapped_column()
     cancelled_at: Mapped[datetime | None] = mapped_column()
+
+
+# ── Phase 9: optical store ────────────────────────────────────────────────
+class Customer(Base):
+    __tablename__ = "customers"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str]
+    phone: Mapped[str]
+    birth_date: Mapped[date | None]
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class Prescription(Base):
+    """Append-only (a trigger refuses changes): a new exam is a new row."""
+    __tablename__ = "prescriptions"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    od_sph: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    od_cyl: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    od_axis: Mapped[int | None]
+    od_add: Mapped[Decimal | None] = mapped_column(Numeric(4, 2))
+    os_sph: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    os_cyl: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    os_axis: Mapped[int | None]
+    os_add: Mapped[Decimal | None] = mapped_column(Numeric(4, 2))
+    pd: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    source: Mapped[str]
+    examiner: Mapped[str] = mapped_column(default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class OpticalOrder(Base):
+    """A glasses order: a deposit sale (sales.balance = still owed) plus a workshop status."""
+    __tablename__ = "optical_orders"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    prescription_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    sale_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    status: Mapped[str] = mapped_column(default="ordered")
+    promised_date: Mapped[date | None]
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+    ready_at: Mapped[datetime | None]
+    picked_up_at: Mapped[datetime | None]
+    cancelled_at: Mapped[datetime | None]
+    cancel_reason: Mapped[str | None]
