@@ -1,7 +1,8 @@
 """Command line: python -m app.cli <command>
 
-  bootstrap               create the roles + database (needs DATABASE_ADMIN_URL), then migrate
+  bootstrap [--no-migrate] create the roles + database (needs DATABASE_ADMIN_URL), then migrate
   migrate                 run the migrations as kasir_owner
+  seed-demo               demo companies with N days of history (--business all|kopi|optik --days N)
   create-app-login        set the password of the runtime login kasir_app (KASIR_APP_PASSWORD)
   create-platform-admin   --email --name (password asked, or KASIR_ADMIN_PASSWORD)
   create-company          --name --code --owner-name --owner-email --branch-name --branch-code
@@ -51,7 +52,7 @@ def migrate(url: str | None = None) -> None:
     print("Database is up to date.")
 
 
-def bootstrap(_: argparse.Namespace) -> None:
+def bootstrap(a: argparse.Namespace) -> None:
     app_url, owner_url = make_url(settings.database_url), make_url(settings.owner_database_url)
     owner_pw = os.environ.get("KASIR_OWNER_PASSWORD") or owner_url.password or ""
     app_pw = os.environ.get("KASIR_APP_PASSWORD") or app_url.password or ""
@@ -65,9 +66,15 @@ def bootstrap(_: argparse.Namespace) -> None:
             c.execute(text(("alter role " if exists else "create role ") + name + " " + sql))
         role("kasir_owner", f"login password {_lit(owner_pw)}")
         role("app_rw", "nologin")
-        role("kasir_app", f"login password {_lit(app_pw)} nobypassrls")
+        role("kasir_app", f"login password {_lit(app_pw)}")  # new roles never get BYPASSRLS
+        if c.execute(text("select rolbypassrls or rolsuper from pg_roles where rolname = 'kasir_app'")).scalar():
+            raise SystemExit("kasir_app must not bypass Row-Level Security: run 'alter role kasir_app nobypassrls nosuperuser'.")
         c.execute(text("grant app_rw to kasir_app"))
         c.execute(text("grant kasir_app, app_rw to kasir_owner"))  # lets the owner grant to app_rw
+        if not c.execute(text("select rolsuper from pg_roles where rolname = current_user")).scalar():
+            # Hosted Postgres (Supabase) gives an admin without superuser: it must be a member of
+            # kasir_owner to create a database owned by it.
+            c.execute(text("grant kasir_owner to current_user"))
         if not c.execute(text("select 1 from pg_database where datname = :d"), {"d": db_name}).first():
             c.execute(text(f'create database "{db_name}" owner kasir_owner'))
             print(f"Created database {db_name}.")
@@ -78,10 +85,14 @@ def bootstrap(_: argparse.Namespace) -> None:
             c.execute(text("create extension if not exists pg_stat_statements"))
         except Exception as e:  # noqa: BLE001 - optional on some hosts
             print("pg_stat_statements not available:", str(e).splitlines()[0])
-        c.execute(text("grant all on schema public to kasir_owner"))
-        c.execute(text("alter schema public owner to kasir_owner"))
+        owns = c.execute(text("select n.nspowner in ('kasir_owner'::regrole, 'pg_database_owner'::regrole) "
+                              "from pg_namespace n where n.nspname = 'public'")).scalar()
+        if not owns:  # PostgreSQL 15+ already gives public to the database owner
+            c.execute(text("grant all on schema public to kasir_owner"))
+            c.execute(text("alter schema public owner to kasir_owner"))
     print("Roles ready: kasir_owner (owner), app_rw (grants), kasir_app (runtime login, no BYPASSRLS).")
-    migrate()
+    if not getattr(a, "no_migrate", False):
+        migrate()
 
 
 def create_app_login(_: argparse.Namespace) -> None:
@@ -120,10 +131,26 @@ def create_company(a: argparse.Namespace) -> None:
     print(f"Company {a.code} created ({cid}).")
 
 
+def seed_demo(a: argparse.Namespace) -> None:
+    from . import demo
+
+    try:
+        made = demo.seed(a.business, a.days)
+    except demo.DemoRefused as e:
+        raise SystemExit(str(e)) from None
+    for k, v in made.items():
+        print(f"{k}: {'created' if v else 'already there, left alone'}")
+    print("\nDemo logins:")
+    for who, login, secret in demo.logins():
+        print(f"  {who:32} {login:32} {secret}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="python -m app.cli")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("bootstrap").set_defaults(fn=bootstrap)
+    pb = sub.add_parser("bootstrap")
+    pb.add_argument("--no-migrate", action="store_true", help="roles + empty database only (before restoring a backup)")
+    pb.set_defaults(fn=bootstrap)
     sub.add_parser("migrate").set_defaults(fn=lambda _: migrate())
     sub.add_parser("create-app-login").set_defaults(fn=create_app_login)
     pa = sub.add_parser("create-platform-admin")
@@ -134,6 +161,10 @@ def main(argv: list[str] | None = None) -> None:
     for f in ("name", "code", "owner-name", "owner-email", "branch-name", "branch-code"):
         pc.add_argument(f"--{f}", required=True)
     pc.set_defaults(fn=create_company)
+    ps = sub.add_parser("seed-demo", help="demo companies with history (never in production)")
+    ps.add_argument("--business", choices=("all", "kopi", "optik"), default="all")
+    ps.add_argument("--days", type=int, default=30)
+    ps.set_defaults(fn=seed_demo)
     a = p.parse_args(argv)
     a.fn(a)
 

@@ -1,0 +1,46 @@
+name: Kasir nightly backup
+
+# Every night at 02:17 WIB: a full pg_dump of the Kasir database, encrypted with KASIR_BACKUP_PASSPHRASE
+# (this repository is public, so the file is never stored unencrypted), kept for 14 days under the run's
+# "Artifacts". Does nothing until the secrets in kasir/docs/DEPLOY_FREE.md are saved.
+# Restore steps: kasir/docs/GO_LIVE.md.
+on:
+  schedule:
+    - cron: '17 19 * * *'   # 19:17 UTC = 02:17 WIB
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_OWNER_URL: ${{ secrets.KASIR_DATABASE_OWNER_URL }}
+      PASSPHRASE: ${{ secrets.KASIR_BACKUP_PASSPHRASE }}
+    steps:
+      - name: Skip until set up
+        id: check
+        run: |
+          if [ -z "$DATABASE_OWNER_URL" ] || [ -z "$PASSPHRASE" ]; then
+            echo "Kasir backup secrets not saved yet; nothing to do."; echo "go=no" >> "$GITHUB_OUTPUT"
+          else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Install pg_dump 17 (works for Postgres 15, 16 and 17 servers)
+        if: steps.check.outputs.go == 'yes'
+        run: |
+          sudo apt-get install -y postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y postgresql-client-17 >/dev/null
+      - name: Dump and encrypt
+        if: steps.check.outputs.go == 'yes'
+        run: |
+          url="${DATABASE_OWNER_URL/postgresql+psycopg:/postgresql:}"
+          file="kasir-$(TZ=Asia/Jakarta date +%Y%m%d-%H%M).dump"
+          # Keeps owners and grants: after a restore the app login needs its grants.
+          /usr/lib/postgresql/17/bin/pg_dump --format=custom "$url" > "$file"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASSPHRASE" --symmetric --cipher-algo AES256 -o "$file.gpg" "$file"
+          rm "$file"; ls -l "$file.gpg"
+          echo "BACKUP=$file.gpg" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.go == 'yes'
+        with:
+          name: kasir-backup
+          path: ${{ env.BACKUP }}
+          retention-days: 14

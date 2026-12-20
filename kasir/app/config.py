@@ -17,6 +17,7 @@ class Settings:
     secret_key: str
     serverless: bool
     session_days: int
+    tunnel_metrics_url: str    # cloudflared metrics (compose profile "phone"); /connect reads the quick-tunnel URL
 
     @property
     def production(self) -> bool:
@@ -38,6 +39,7 @@ def load() -> Settings:
         secret_key=secret,
         serverless=_bool("SERVERLESS", bool(os.environ.get("VERCEL"))),
         session_days=int(os.environ.get("SESSION_DAYS", "14")),
+        tunnel_metrics_url=os.environ.get("TUNNEL_METRICS_URL", ""),
     )
 
 

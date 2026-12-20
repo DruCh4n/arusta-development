@@ -39,6 +39,8 @@ def make_engine(url: str):
     kw: dict = {"pool_pre_ping": True, "future": True}
     if settings.serverless:
         kw["poolclass"] = NullPool  # serverless: no pool survives between invocations
+        # Supabase's transaction pooler (port 6543) cannot keep prepared statements between transactions.
+        kw["connect_args"] = {"prepare_threshold": None}
     else:
         kw.update(pool_size=5, max_overflow=10)
     eng = create_engine(url, **kw)

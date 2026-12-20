@@ -852,5 +852,19 @@
   "opt.cancel_help": "Penjualan dibatalkan dan stok frame/lensa dikembalikan. Uang yang sudah diterima dikembalikan ke pelanggan.",
   "opt.cancel_confirm": "Batalkan pesanan ini? Tidak bisa diulang.",
   "opt.cancelled": "Pesanan dibatalkan.",
-  "opt.paid_msg": "Pembayaran {amount} diterima."
+  "opt.paid_msg": "Pembayaran {amount} diterima.",
+  "connect.title": "Buka di HP",
+  "connect.scan_help": "Arahkan kamera HP ke kode QR ini.",
+  "connect.copy": "Salin link",
+  "connect.copied": "Link disalin.",
+  "connect.open": "Buka",
+  "connect.step1": "Buka kamera HP dan pindai kode QR, lalu ketuk link yang muncul.",
+  "connect.step2": "Masuk dengan email atau kode toko + PIN.",
+  "connect.step3": "Di menu browser pilih \"Tambahkan ke Layar Utama\" agar terbuka seperti aplikasi.",
+  "connect.temporary": "Link ini sementara: berganti setiap kali laptop dinyalakan ulang, dan hanya jalan selama laptop menyala.",
+  "connect.off": "Link untuk HP belum aktif.",
+  "connect.command": "Perintah di Terminal",
+  "connect.off_help": "Jalankan perintah di atas di Terminal Mac (di folder kasir), tunggu sampai muncul link https, lalu muat ulang halaman ini.",
+  "connect.refresh": "Muat ulang",
+  "connect.why_https": "HP butuh alamat https supaya kamera (absen selfie), lokasi GPS, dan mode offline kasir bisa jalan."
 }

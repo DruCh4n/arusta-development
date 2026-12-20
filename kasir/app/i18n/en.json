@@ -852,5 +852,19 @@
   "opt.cancel_help": "The sale is voided and the frame/lens stock goes back. Return any money already taken to the customer.",
   "opt.cancel_confirm": "Cancel this order? This can't be undone.",
   "opt.cancelled": "Order cancelled.",
-  "opt.paid_msg": "Payment of {amount} taken."
+  "opt.paid_msg": "Payment of {amount} taken.",
+  "connect.title": "Open on a phone",
+  "connect.scan_help": "Point the phone's camera at this QR code.",
+  "connect.copy": "Copy link",
+  "connect.copied": "Link copied.",
+  "connect.open": "Open",
+  "connect.step1": "Open the phone camera, scan the QR code and tap the link.",
+  "connect.step2": "Sign in with email, or store code + PIN.",
+  "connect.step3": "In the browser menu choose \"Add to Home Screen\" so it opens like an app.",
+  "connect.temporary": "This link is temporary: it changes each time the laptop restarts, and works only while the laptop is on.",
+  "connect.off": "The phone link is not running.",
+  "connect.command": "Terminal command",
+  "connect.off_help": "Run the command above in the Mac Terminal (in the kasir folder), wait for the https link, then reload this page.",
+  "connect.refresh": "Reload",
+  "connect.why_https": "Phones need an https address for the camera (selfie clock-in), GPS and the offline cashier."
 }

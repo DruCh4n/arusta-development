@@ -1,0 +1,75 @@
+name: Kasir restore backup
+
+# Run by hand to load a nightly backup into an EMPTY Kasir database (for example a new Supabase project
+# after the old one was lost). It refuses to touch a database that already has Kasir tables, so it can never
+# overwrite live data. Input: the number in the address of the backup run (…/actions/runs/<this number>).
+# Steps and what to check afterwards: kasir/docs/GO_LIVE.md.
+on:
+  workflow_dispatch:
+    inputs:
+      backup_run_id:
+        description: 'Run number of the "Kasir nightly backup" run to restore'
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kasir
+    env:
+      DATABASE_ADMIN_URL: ${{ secrets.KASIR_DATABASE_ADMIN_URL }}
+      DATABASE_OWNER_URL: ${{ secrets.KASIR_DATABASE_OWNER_URL }}
+      DATABASE_URL: ${{ secrets.KASIR_DATABASE_URL }}
+      PASSPHRASE: ${{ secrets.KASIR_BACKUP_PASSPHRASE }}
+      APP_ENV: production
+      SECRET_KEY: not-used-by-restore
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the secrets are there
+        run: |
+          for v in DATABASE_ADMIN_URL DATABASE_OWNER_URL DATABASE_URL PASSPHRASE; do
+            [ -n "${!v}" ] || { echo "::error::A Kasir secret is missing ($v). See kasir/docs/DEPLOY_FREE.md step 4."; exit 1; }
+          done
+      - name: Install pg_restore 17
+        run: |
+          sudo apt-get install -y postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y postgresql-client-17 >/dev/null
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: kasir/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Roles and an empty database
+        run: python -m app.cli bootstrap --no-migrate
+      - name: Refuse if the database already has Kasir tables
+        run: |
+          url="${DATABASE_OWNER_URL/postgresql+psycopg:/postgresql:}"
+          t=$(/usr/lib/postgresql/17/bin/psql "$url" -Atc "select to_regclass('public.companies') is not null")
+          if [ "$t" = "t" ]; then echo "::error::This database already has Kasir data. Nothing was changed."; exit 1; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: kasir-backup
+          run-id: ${{ inputs.backup_run_id }}
+          github-token: ${{ github.token }}
+          path: kasir/restore
+      - name: Decrypt and restore
+        run: |
+          url="${DATABASE_OWNER_URL/postgresql+psycopg:/postgresql:}"
+          f=$(ls restore/*.dump.gpg | head -1)
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASSPHRASE" -d -o restore/kasir.dump "$f"
+          # Extension lines (citext is already there, pg_stat_statements is optional) report harmless errors.
+          /usr/lib/postgresql/17/bin/pg_restore --no-owner -d "$url" restore/kasir.dump 2> restore/errors.txt || true
+          grep -E "^pg_restore: error" restore/errors.txt | grep -vE "extension (citext|\"pg_stat_statements\")|extension \"?(citext|pg_stat_statements)" || true
+          rm -f restore/kasir.dump
+      - name: Bring the tables up to this version and count
+        run: |
+          python -m app.cli migrate
+          url="${DATABASE_OWNER_URL/postgresql+psycopg:/postgresql:}"
+          /usr/lib/postgresql/17/bin/psql "$url" -c "select (select count(*) from companies) companies, (select count(*) from sales) sales, (select count(*) from users) users"

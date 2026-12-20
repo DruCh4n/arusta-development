@@ -6,6 +6,10 @@ A separate product inside this repository. It shares nothing with Arusta Develop
 **Stack:** Python 3.12 · FastAPI · PostgreSQL 16 (Row-Level Security) · SQLAlchemy 2 + Alembic ·
 Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files vendored in `app/static`, no CDN).
 
+**Guides:** [Run it on a Mac](docs/RUN_ON_LAPTOP.md) (step by step, no programming) ·
+[Free hosting: Supabase + Vercel](docs/DEPLOY_FREE.md) · [Go-live checklist + restore](docs/GO_LIVE.md) ·
+[Architecture](docs/ARCHITECTURE.md)
+
 ## Phase status
 
 | Phase | Status |
@@ -19,7 +23,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 7 · Reports & dashboard: KPIs vs previous period, daily / branch / payment / hour charts, day × hour heatmap, best sellers, CSV | ✅ |
 | 8 · Self sign-up, 14-day trial, plans + limits, invoices (bank transfer, admin confirms), platform admin, support mode | ✅ |
 | 9 · Optical module: customers, prescriptions (append-only), glasses orders with deposit + balance, orders board, WhatsApp "ready" link, A5 lab job sheet | ✅ |
-| 10 · Demo, phone tunnel, docs | next |
+| 10 · Demo data (`seed-demo`), phone link + `/connect` QR, guides, database setup / backup / restore workflows | ✅ |
 
 ## How it is put together
 
@@ -95,6 +99,34 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 - **Time:** `app/clock.py` (`now_wib`, `today_wib`, `to_wib`). **Money:** integer Rupiah, `|rupiah` filter.
 - **Every response** carries `X-Query-Count` and `Server-Timing`; tests fail on N+1 queries.
 
+## Demo
+
+`python -m app.cli seed-demo [--business all|kopi|optik] [--days 30]` (in Docker:
+`docker compose exec app python -m app.cli seed-demo`) makes three companies with history. It refuses to run
+when `APP_ENV=production` and leaves existing demo companies alone.
+
+- **Kopi Demo** (`kopi-demo`): coffee chain, 3 branches, menu with recipes, PB1 10 %, two managers, cashiers
+  and baristas, daily shifts (today's still open), sales with lunch/afternoon peaks and busier weekends, a few
+  voids, attendance with some late and absent days, deliveries sized from usage, transfers, waste, counts.
+- **Optik Demo** (`optik-demo`): optical shop, 2 branches, frames, lenses, packages, customers with
+  prescriptions, glasses orders in every status (one late), deposits and paid balances.
+- **Warung Coba** (`coba-demo`): a restaurant still on its free trial (5 days left).
+
+| Who | Login | Password / PIN |
+| --- | --- | --- |
+| Platform admin | `admin@kasir.test` | `demo12345` |
+| Kopi Demo owner / manager | `owner@kopidemo.test` / `manager@kopidemo.test` | `demo12345` |
+| Kopi Demo cashier / barista | company `kopi-demo`, user `kasir1` / `barista1` | PIN `123456` |
+| Optik Demo owner | `owner@optikdemo.test` | `demo12345` |
+| Optik Demo cashier | company `optik-demo`, user `kasir1` | PIN `123456` |
+| Warung Coba owner (trial) | `owner@cobademo.test` | `demo12345` |
+
+Everyone knows these passwords: demo machines only.
+
+**Phone link.** `./scripts/phone.sh` starts the compose profile `phone` (a cloudflared quick tunnel, no
+account) and prints a temporary `https://….trycloudflare.com` link; `http://localhost:8000/connect` shows it as a
+QR code to scan. Phones need https for the camera and for installing the app.
+
 ## Logins
 
 - Owner / manager / platform admin: **email + password**. One email can have accounts in several companies
@@ -114,12 +146,13 @@ Without Docker: Python 3.12 + PostgreSQL 16, then
 `pip install -r requirements-dev.txt`, set `DATABASE_ADMIN_URL`, `KASIR_OWNER_PASSWORD`, `KASIR_APP_PASSWORD`
 and run `python -m app.cli bootstrap` and `uvicorn app.main:app --reload`.
 
-CLI: `python -m app.cli bootstrap | migrate | create-app-login | create-platform-admin | create-company`
-(`seed-demo` arrives in phase 10).
+CLI: `python -m app.cli bootstrap [--no-migrate] | migrate | create-app-login | create-platform-admin |
+create-company | seed-demo`. `bootstrap` also works with an admin that is not a superuser (Supabase).
 
 Tests (real PostgreSQL, database `kasir_test` is rebuilt each run): `pytest -q`. The browser test needs
 `python -m playwright install chromium` once (it is skipped if Playwright is missing).
 
 CSS and vendored files: `cd frontend && npm install && npm run vendor && npm run build` (output committed).
 
-A step-by-step guide for running it on a Mac and the free hosting path (Supabase + Vercel) come in phase 10.
+Step-by-step guides: [docs/RUN_ON_LAPTOP.md](docs/RUN_ON_LAPTOP.md) (Mac + Docker) and
+[docs/DEPLOY_FREE.md](docs/DEPLOY_FREE.md) (Supabase + Vercel + GitHub Actions).
