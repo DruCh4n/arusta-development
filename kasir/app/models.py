@@ -128,6 +128,9 @@ class Product(Base):
     emoji: Mapped[str | None]
     image_version: Mapped[int] = mapped_column(default=0)
     active: Mapped[bool] = mapped_column(default=True)
+    variant_of: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))   # the model this colour/size belongs to
+    variant_color: Mapped[str | None]
+    variant_size: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
     updated_at: Mapped[datetime] = mapped_column(server_default="now()")
     # company_id on each recipe line is set by the service (both FKs share it).

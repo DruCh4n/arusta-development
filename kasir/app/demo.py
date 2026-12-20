@@ -550,6 +550,17 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                 for n, p, f, ln in (("Paket Hemat (Metal + 1.56)", 650000, frames[4], lenses[0]),
                                     ("Paket Anak (Flexi + 1.56)", 520000, frames[3], lenses[0]),
                                     ("Paket Premium (Titan + 1.67)", 1350000, frames[0], lenses[2]))]
+        # One frame model in several colours and sizes: each variant has its own stock.
+        bold = frames[1]
+        catalog.add_variants(db, owner, bold.id, {"colors": "Hitam, Havana, Merah Marun", "sizes": "50, 53", "sku_prefix": "FR-AB02",
+                                                  "min_stock": "1"})
+        del book.items[bold.id]
+        variants = []
+        for v in catalog.variants(db, bold.id):
+            variants.append(Item(v.id, v.name, v.unit, v.price, True, []))
+            book.items[v.id] = variants[-1]
+        frame_groups = [[f] for f in frames if f is not bold] + [variants]
+        frames = [f for f in frames if f is not bold] + variants
         acc = [_product(db, owner, book, n, p, u, True, m, cat["Aksesoris"], e)
                for n, p, u, m, e in (("Kain Lap Microfiber", 15000, "pcs", "10", "🧽"), ("Cairan Pembersih 60 ml", 35000, "botol", "6", "🧴"),
                                      ("Kacamata Hitam Polarized", 350000, "pcs", "2", "🕶️"), ("Softlens Bulanan (sepasang)", 120000, "pasang", "6", "👁️"))]
@@ -608,7 +619,7 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                         lines = [(rng.choice(pkgs).id, Decimal(1))]
                     else:
                         lens = rng.choice(lenses)
-                        lines = [(rng.choice(frames).id, Decimal(1)), (lens.id, Decimal(2))]
+                        lines = [(rng.choice(rng.choice(frame_groups)).id, Decimal(1)), (lens.id, Decimal(2))]
                     if rng.random() < 0.3:
                         lines.append((acc[1].id, Decimal(1)))
                     total = sum(book.items[p].price * int(q) for p, q in lines)

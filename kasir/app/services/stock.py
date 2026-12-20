@@ -6,7 +6,7 @@ import uuid
 from collections import defaultdict
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..actor import Actor
@@ -47,6 +47,20 @@ def post(db: Session, actor: Actor | None, company_id: uuid.UUID, branch_id: uui
 
 def balances(db: Session, branch_id: uuid.UUID) -> dict[uuid.UUID, Decimal]:
     return {b.product_id: b.quantity for b in db.scalars(select(StockBalance).where(StockBalance.branch_id == branch_id))}
+
+
+def onhand_total(db: Session, product_id: uuid.UUID) -> Decimal:
+    """On hand across every branch of the company."""
+    return db.scalar(select(func.coalesce(func.sum(StockBalance.quantity), 0)).where(StockBalance.product_id == product_id))
+
+
+def onhand_by_product(db: Session, product_ids: list[uuid.UUID], branch_ids: list[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
+    """On hand per product, summed over the given branches. One query."""
+    if not product_ids or not branch_ids:
+        return {}
+    return dict(db.execute(select(StockBalance.product_id, func.sum(StockBalance.quantity))
+                           .where(StockBalance.product_id.in_(product_ids), StockBalance.branch_id.in_(branch_ids))
+                           .group_by(StockBalance.product_id)).all())
 
 
 def low_stock(db: Session, branch_id: uuid.UUID) -> set[uuid.UUID]:

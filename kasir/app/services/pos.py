@@ -46,13 +46,17 @@ class PosItem:
     image: str
     sku: str
     low: bool
+    model: str = ""        # variants: the model's id, name and this variant's colour/size (the till groups them)
+    model_name: str = ""
+    variant: str = ""
 
 
 def pos_items(db: Session, actor: Actor, branch_id: uuid.UUID) -> list[PosItem]:
     """What the cashier can tap, at this branch's price, with a low-stock flag. Constant query count."""
     low = stock.low_stock(db, branch_id)
     return [PosItem(str(m.id), m.name, str(m.category_id or ""), m.price, m.unit, m.emoji or "",
-                    f"/products/{m.id}/image?v={m.image_version}" if m.image_version else "", m.sku or "", m.id in low)
+                    f"/products/{m.image_id}/image?v={m.image_version}" if m.image_version else "", m.sku or "", m.id in low,
+                    str(m.model_id) if m.model_id else "", m.model_name, m.variant)
             for m in catalog.menu(db, actor, branch_id)]
 
 
@@ -171,6 +175,8 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
         except (ValueError, AttributeError):
             raise Invalid({"lines": "err.product"}) from None
     products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
+    # A model with variants is never sold itself: the cashier picks a colour/size.
+    models = set(db.scalars(select(Product.variant_of).where(Product.variant_of.in_(ids)).distinct()))
     overrides = {bp.product_id: bp for bp in db.scalars(select(BranchProduct).where(
         BranchProduct.branch_id == branch_id, BranchProduct.product_id.in_(ids)))}
 
@@ -181,6 +187,9 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
         on_sale = p is not None and p.active and not (bp is not None and not bp.available)
         if p is None or (not on_sale and not offline):
             errors[f"line_{i}"] = "err.not_for_sale"
+            continue
+        if pid in models:
+            errors[f"line_{i}"] = "err.pick_variant"
             continue
         price = bp.price_override if bp is not None and bp.price_override is not None else p.price
         if offline:

@@ -2,8 +2,8 @@
 {% from "macros.html" import page_header, err, cls, aria with context %}
 {% block title %}{{ t("product.edit") if product else t("product.new") }}{% endblock %}
 {% block content %}
-{% call page_header(t("product.edit") if product else t("product.new"), product.name if product else None) %}
-  <a href="/products" class="btn-secondary">{{ t("common.back") }}</a>
+{% call page_header(t("product.edit_variant") if model else (t("product.edit") if product else t("product.new")), product.name if product else None) %}
+  <a href="{{ '/products/' ~ model.id ~ '#variants' if model else '/products' }}" class="btn-secondary">{{ t("common.back") }}</a>
 {% endcall %}
 {% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t("err.form") }}</div>{% endif %}
 {# Initial recipe rows + component list for Alpine. JSON lives in a script tag, never in an attribute. #}
@@ -11,6 +11,23 @@
 <form method="post" action="{{ '/products/' ~ product.id if product else '/products/new' }}" class="max-w-3xl space-y-6" novalidate x-data="productForm()">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <section class="card space-y-5 p-6">
+    {% if model %}
+    <p class="rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-900">{{ t("product.variant_of") }}
+      <a href="/products/{{ model.id }}#variants" class="font-semibold underline">{{ model.name }}</a>. {{ t("product.variant_inherits") }}</p>
+    <div class="grid gap-5 sm:grid-cols-3">
+      <div><label class="label" for="variant_color">{{ t("product.color") }}</label>
+        <input class="{{ cls(errors, 'variant_color') }}" id="variant_color" name="variant_color" maxlength="30" value="{{ values.get('variant_color') or '' }}"{{ aria(errors, 'variant_color') }}>{{ err(errors, 'variant_color') }}</div>
+      <div><label class="label" for="variant_size">{{ t("product.size") }}</label>
+        <input class="{{ cls(errors, 'variant_size') }}" id="variant_size" name="variant_size" maxlength="20" value="{{ values.get('variant_size') or '' }}"{{ aria(errors, 'variant_size') }}>{{ err(errors, 'variant_size') }}</div>
+      <div><label class="label" for="sku">{{ t("product.sku") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+        <input class="{{ cls(errors, 'sku') }} font-mono" id="sku" name="sku" maxlength="40" value="{{ values.get('sku') or '' }}"{{ aria(errors, 'sku') }}>{{ err(errors, 'sku') }}</div>
+    </div>
+    <div class="max-w-xs"><label class="label" for="price_display">{{ t("product.price") }}</label>
+      <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+        <input class="{{ cls(errors, 'price') }} pl-10 text-right tabular-nums" id="price_display" inputmode="numeric" autocomplete="off" data-rupiah="price"
+               value="{{ values.get('price')|dots }}"{{ aria(errors, 'price') }}></div>
+      <input type="hidden" name="price" value="{{ values.get('price') if values.get('price') is not none else '' }}">{{ err(errors, 'price') }}</div>
+    {% else %}
     <div class="grid gap-5 sm:grid-cols-3">
       <div class="sm:col-span-2"><label class="label" for="name">{{ t("product.name") }}</label>
         <input class="{{ cls(errors, 'name') }}" id="name" name="name" required maxlength="80" value="{{ values.get('name') or '' }}"{{ aria(errors, 'name') }}>{{ err(errors, 'name') }}</div>
@@ -34,10 +51,13 @@
           {% for u in units %}<option value="{{ u }}" {{ "selected" if values.get('unit') == u }}>{{ u }}</option>{% endfor %}
         </select>{{ err(errors, 'unit') }}</div>
     </div>
+    {% if is_model %}<p class="text-xs text-slate-500">{{ t("product.model_price_help") }}</p>{% endif %}
+    {% endif %}
     <label class="flex min-h-[44px] items-center gap-3"><input type="checkbox" name="active" class="h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get('active') }}> <span class="text-sm font-medium">{{ t("common.active") }}</span></label>
   </section>
 
-  {# Look on the till: emoji or photo #}
+  {# Look on the till: emoji or photo (a variant shows its model's) #}
+  {% if not model %}
   <section class="card space-y-4 p-6">
     <h2 class="font-semibold text-slate-900">{{ t("product.look") }}</h2>
     <div class="flex flex-wrap items-start gap-5">
@@ -67,8 +87,16 @@
       </div>
     </div>
   </section>
+  {% endif %}
 
   {# Stock #}
+  {% if is_model %}
+  <section class="card space-y-2 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("product.stock") }}</h2>
+    <p class="text-sm text-slate-600">{{ t("product.model_stock") }}</p>
+    <input type="checkbox" name="tracks_stock" class="hidden" tabindex="-1" aria-hidden="true">
+  </section>
+  {% else %}
   <section class="card space-y-4 p-6">
     <h2 class="font-semibold text-slate-900">{{ t("product.stock") }}</h2>
     <label class="flex min-h-[44px] items-start gap-3"><input type="checkbox" name="tracks_stock" x-model="tracks" class="mt-0.5 h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get('tracks_stock') }}>
@@ -78,8 +106,10 @@
       <input class="{{ cls(errors, 'min_stock') }}" id="min_stock" name="min_stock" inputmode="decimal" value="{{ values.get('min_stock') or '' }}" placeholder="0">
       <p class="mt-1 text-xs text-slate-500">{{ t("product.min_help") }}</p>{{ err(errors, 'min_stock') }}</div>
   </section>
+  {% endif %}
 
   {# Recipe / bundle #}
+  {% if not model and not is_model %}
   <section class="card space-y-4 p-6" x-show="!tracks">
     <div><h2 class="font-semibold text-slate-900">{{ t("product.recipe") }}</h2><p class="text-sm text-slate-500">{{ t("product.recipe_help") }}</p></div>
     {{ err(errors, 'recipe') }}
@@ -98,12 +128,66 @@
     </template>
     <button type="button" class="btn-secondary" x-show="components.length" @click="add()">{{ icon("plus") }}{{ t("product.add_component") }}</button>
   </section>
+  {% endif %}
 
   <div class="flex justify-end gap-2">
     <a href="/products" class="btn-secondary">{{ t("common.cancel") }}</a>
     <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button>
   </div>
 </form>
+
+{% if product and not model %}
+<section id="variants" class="card mt-8 max-w-3xl space-y-4 p-6">
+  <div><h2 class="font-semibold text-slate-900">{{ t("product.variants") }}</h2>
+    <p class="text-sm text-slate-500">{{ t("product.variants_help") }}</p></div>
+  {% if variant_rows %}
+  <div class="overflow-x-auto">
+  <table class="w-full text-sm">
+    <thead><tr class="text-left text-xs uppercase tracking-wide text-slate-500">
+      <th class="py-2 pr-3 font-medium">{{ t("product.color") }}</th><th class="py-2 pr-3 font-medium">{{ t("product.size") }}</th>
+      <th class="py-2 pr-3 font-medium">{{ t("product.sku") }}</th><th class="py-2 pr-3 text-right font-medium">{{ t("product.price") }}</th>
+      <th class="py-2 pr-3 text-right font-medium">{{ t("product.onhand") }}</th><th class="py-2"><span class="sr-only">{{ t("common.edit") }}</span></th></tr></thead>
+    <tbody class="divide-y divide-slate-100">
+    {% for v, qty in variant_rows %}
+      <tr class="{{ 'text-slate-400' if not v.active }}">
+        <td class="py-2 pr-3 font-medium">{{ v.variant_color or "—" }}</td><td class="py-2 pr-3">{{ v.variant_size or "—" }}</td>
+        <td class="py-2 pr-3 font-mono text-xs">{{ v.sku or "" }}</td>
+        <td class="py-2 pr-3 text-right tabular-nums">{{ v.price|rupiah }}</td>
+        <td class="py-2 pr-3 text-right tabular-nums {{ 'font-semibold text-amber-700' if v.tracks_stock and qty <= v.min_stock }}">{{ qty|qty }}</td>
+        <td class="py-2 text-right"><a class="font-medium text-brand-700 hover:underline" href="/products/{{ v.id }}">{{ t("common.edit") }}</a>
+          {% if not v.active %}<span class="chip-slate ml-1">{{ t("common.inactive") }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  <form method="post" action="/products/{{ product.id }}/variants" class="space-y-4 rounded-2xl bg-slate-50 p-4" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h3 class="text-sm font-semibold text-slate-900">{{ t("product.add_variants") }}</h3>
+    {{ err(errors, 'v_colors') }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div><label class="label" for="v_colors">{{ t("product.colors") }}</label>
+        <input class="{{ cls(errors, 'v_colors') }}" id="v_colors" name="colors" placeholder="{{ t('product.colors_ph') }}" value="{{ vvalues.get('colors') or '' }}"></div>
+      <div><label class="label" for="v_sizes">{{ t("product.sizes") }}</label>
+        <input class="{{ cls(errors, 'v_sizes') }}" id="v_sizes" name="sizes" placeholder="{{ t('product.sizes_ph') }}" value="{{ vvalues.get('sizes') or '' }}">{{ err(errors, 'v_sizes') }}</div>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-3">
+      <div><label class="label" for="v_price_display">{{ t("product.price") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+        <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+          <input class="{{ cls(errors, 'v_price') }} pl-10 text-right tabular-nums" id="v_price_display" inputmode="numeric" autocomplete="off" data-rupiah="price"
+                 placeholder="{{ product.price|dots }}" value="{{ vvalues.get('price')|dots if vvalues.get('price') else '' }}"></div>
+        <input type="hidden" name="price" id="v_price_hidden" value="{{ vvalues.get('price') or '' }}">{{ err(errors, 'v_price') }}</div>
+      <div><label class="label" for="v_sku_prefix">{{ t("product.sku_prefix") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+        <input class="{{ cls(errors, 'v_sku_prefix') }} font-mono" id="v_sku_prefix" name="sku_prefix" maxlength="20" value="{{ vvalues.get('sku_prefix') or '' }}">{{ err(errors, 'v_sku_prefix') }}</div>
+      <div><label class="label" for="v_min_stock">{{ t("product.min_stock") }}</label>
+        <input class="{{ cls(errors, 'v_min_stock') }}" id="v_min_stock" name="min_stock" inputmode="decimal" placeholder="0" value="{{ vvalues.get('min_stock') or '' }}">{{ err(errors, 'v_min_stock') }}</div>
+    </div>
+    <p class="text-xs text-slate-500">{{ t("product.variants_form_help") }}</p>
+    <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("plus") }}{{ t("product.make_variants") }}</button></div>
+  </form>
+</section>
+{% endif %}
 
 {% if product and branch_rows %}
 <form method="post" action="/products/{{ product.id }}/branches" id="branches" class="card mt-8 max-w-3xl space-y-4 p-6" novalidate>
@@ -138,7 +222,7 @@
       components: data.components,
       rows: data.rows.map((r) => ({ ...r, key: n++ })),
       tracks: document.querySelector('input[name=tracks_stock]').checked,
-      emoji: document.getElementById('emoji').value,
+      emoji: (document.getElementById('emoji') || {}).value || '',
       preview: {{ ("/products/" ~ product.id ~ "/image?v=" ~ product.image_version if product and product.image_version else "")|tojson }},
       imageData: '', removed: false, kb: 0,
       readyText: {{ t("product.photo_ready")|tojson }},

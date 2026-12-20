@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from ..actor import Invalid
 from ..models import Product
-from ..services import branches, catalog, companies
+from ..services import branches, catalog, companies, stock
 from ..tax import compute, label
 from ..web import Ctx, form_dict, redirect, render, user_ctx
 
@@ -29,24 +29,35 @@ def product_list(q: str = "", category: str = "", ctx: Ctx = Depends(user_ctx)):
     with_recipe = {p.id for p in rows if p.recipe}  # recipe lines are loaded in one extra query (selectin)
     total = ctx.db.scalar(select(func.count()).select_from(Product))
     return render(ctx, "products/index.html", products=rows, categories=cats, cat_names={c.id: c.name for c in cats},
-                  q=q, category=category, with_recipe=with_recipe, total=total)
+                  q=q, category=category, with_recipe=with_recipe, total=total, variant_counts=catalog.variant_counts(ctx.db))
 
 
-def _form(ctx: Ctx, product, values: dict, errors: dict, status_code: int = 200):
+def _form(ctx: Ctx, product, values: dict, errors: dict, status_code: int = 200, vvalues: dict | None = None):
     pid = product.id if product else None
+    model, vrows = None, []
+    if product is not None and product.variant_of:
+        model = ctx.db.get(Product, product.variant_of)
+    elif product is not None:
+        vs = catalog.variants(ctx.db, product.id)
+        mine = [b.id for b in branches.visible(ctx.db, ctx.actor)]
+        onhand = stock.onhand_by_product(ctx.db, [v.id for v in vs], mine)
+        vrows = [(v, onhand.get(v.id, Decimal(0))) for v in vs]
     comps = catalog.component_choices(ctx.db, exclude=pid)
     recipe_rows = [{"component_id": c, "quantity": q} for c, q in zip(values.get("component_ids") or [], values.get("quantities") or [])]
     data = {"components": [{"id": str(c.id), "name": c.name, "unit": c.unit} for c in comps], "rows": recipe_rows}
     rows = catalog.branch_rows(ctx.db, ctx.actor, product) if product else []
     return render(ctx, "products/form.html", status_code=status_code, product=product, values=values, errors=errors,
-                  categories=catalog.categories(ctx.db, ctx.actor), units=catalog.UNITS, recipe_data=data, branch_rows=rows)
+                  categories=catalog.categories(ctx.db, ctx.actor), units=catalog.UNITS, recipe_data=data, branch_rows=rows,
+                  model=model, variant_rows=vrows, is_model=bool(vrows), vvalues=vvalues or {},
+                  vlabel=catalog.variant_label)
 
 
 def _values(p) -> dict:
     return {"name": p.name, "sku": p.sku or "", "category_id": str(p.category_id) if p.category_id else "", "price": p.price,
             "unit": p.unit, "tracks_stock": p.tracks_stock, "min_stock": f"{p.min_stock.normalize():f}", "emoji": p.emoji or "",
             "active": p.active, "component_ids": [str(r.component_id) for r in p.recipe],
-            "quantities": [f"{r.quantity.normalize():f}" for r in p.recipe]}
+            "quantities": [f"{r.quantity.normalize():f}" for r in p.recipe],
+            "variant_color": p.variant_color or "", "variant_size": p.variant_size or ""}
 
 
 def _posted(f: dict) -> dict:
@@ -116,6 +127,18 @@ async def product_update(product_id: uuid.UUID, request: Request, ctx: Ctx = Dep
         return _form(ctx, catalog.get_product(ctx.db, ctx.actor, product_id), f, e.errors, 422)
     ctx.db.commit()
     return redirect(ctx, f"/products/{product_id}", ctx.t("common.saved"))
+
+
+@router.post("/products/{product_id}/variants")
+async def product_variants(product_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        made = catalog.add_variants(ctx.db, ctx.actor, product_id, f)
+    except Invalid as e:
+        p = catalog.get_product(ctx.db, ctx.actor, product_id)
+        return _form(ctx, p, _values(p), {"v_" + k: v for k, v in e.errors.items()}, 422, vvalues=f)
+    ctx.db.commit()
+    return redirect(ctx, f"/products/{product_id}#variants", ctx.t("product.variants_made", n=made))
 
 
 @router.post("/products/{product_id}/branches")

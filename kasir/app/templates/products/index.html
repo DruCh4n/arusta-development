@@ -37,6 +37,7 @@
               <p class="font-semibold text-slate-900">{{ p.name }}</p>
               <p class="text-xs text-slate-500">{% if p.sku %}<span class="font-mono">{{ p.sku }}</span> · {% endif %}{{ p.unit }}
                 {% if p.id in with_recipe %}<span class="chip-sky ml-1">{{ t("product.recipe_badge") }}</span>{% endif %}
+                {% if variant_counts.get(p.id) %}<span class="chip-violet ml-1">{{ t("product.n_variants", n=variant_counts[p.id]) }}</span>{% endif %}
                 {% if p.tracks_stock %}<span class="chip-amber ml-1">{{ t("product.stock_badge") }}</span>{% endif %}</p>
             </div>
           </div>

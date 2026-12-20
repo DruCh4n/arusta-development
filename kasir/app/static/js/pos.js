@@ -47,6 +47,31 @@ function posScreen() {
       return this.data.items.filter((p) => (!this.cat || p.category_id === this.cat)
         && (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)));
     },
+    // Tiles: variants (a frame in several colours/sizes) share one tile; tapping it opens the picker.
+    tiles() {
+      const out = []; const groups = {};
+      for (const p of this.shown()) {
+        if (!p.model) { out.push(p); continue; }
+        let g = groups[p.model];
+        if (!g) {
+          g = groups[p.model] = { id: p.model, group: true, name: p.model_name, emoji: p.emoji, image: p.image,
+            price: p.price, max: p.price, low: false, variants: [] };
+          out.push(g);
+        }
+        g.variants.push(p); g.price = Math.min(g.price, p.price); g.max = Math.max(g.max, p.price);
+        g.low = g.low || p.low; g.image = g.image || p.image;
+      }
+      return out;
+    },
+    pick: null,
+    tap(p) {
+      if (!p.group) this.add(p);
+      else if (p.variants.length === 1) this.add(p.variants[0]);
+      else this.pick = p;
+    },
+    choose(v) { this.add(v); this.pick = null; },
+    tileQty(p) { return p.group ? +p.variants.reduce((a, v) => a + this.qtyOf(v.id), 0).toFixed(3) : this.qtyOf(p.id); },
+    tilePrice(p) { return p.group && p.max !== p.price ? this.text.from + ' ' + this.rp(p.price) : this.rp(p.price); },
     qtyOf(id) { const l = this.cart.find((x) => x.id === id); return l ? +l.qty.toFixed(3) : 0; },
     count() { return +this.cart.reduce((a, l) => a + l.qty, 0).toFixed(3); },
     add(p) {

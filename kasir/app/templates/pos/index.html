@@ -5,7 +5,7 @@
 {# Data for the screen: JSON in script tags, never inside an attribute. #}
 <script type="application/json" id="pos-data">{{ pos_data|tojson }}</script>
 <script type="application/json" id="pos-text">{{ {
-  "items": t("pos.items"), "saving": t("common.saving"), "offline": t("pos.offline_error"),
+  "items": t("pos.items"), "from": t("pos.from"), "variants": t("pos.variants"), "saving": t("common.saving"), "offline": t("pos.offline_error"),
   "not_enough": t("err.not_enough_cash"), "ref_needed": t("err.reference_needed"),
   "clear_confirm": t("pos.clear_confirm"), "exact": t("pos.exact"), "qris_paid": t("pos.qris_paid"),
   "confirm": t("pos.confirm"), "included": t("pos.included"), "qty": t("product.quantity"),
@@ -61,25 +61,48 @@
       </div>
     </div>
     <div class="flex-1 overflow-y-auto p-4 max-md:pb-28">
-      <p class="py-16 text-center text-slate-500" x-show="!shown().length">{{ t("menu.empty") }}</p>
+      <p class="py-16 text-center text-slate-500" x-show="!tiles().length">{{ t("menu.empty") }}</p>
       <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-        <template x-for="p in shown()" :key="p.id">
+        <template x-for="p in tiles()" :key="p.id">
           <li>
-            <button type="button" @click="add(p)" class="card relative flex w-full flex-col gap-2 p-3 text-left transition hover:ring-brand-300 active:scale-[.98]" :aria-label="p.name">
+            <button type="button" @click="tap(p)" class="card relative flex w-full flex-col gap-2 p-3 text-left transition hover:ring-brand-300 active:scale-[.98]" :aria-label="p.name">
               <span class="grid h-20 w-full place-items-center overflow-hidden rounded-xl bg-brand-50 text-4xl short:h-14">
                 <template x-if="p.image"><img :src="p.image" alt="" class="h-full w-full object-cover" loading="lazy"></template>
                 <template x-if="!p.image"><span x-text="p.emoji || '📦'" aria-hidden="true"></span></template>
               </span>
               <span class="line-clamp-2 text-sm font-semibold leading-snug text-slate-900" x-text="p.name"></span>
-              <span class="text-sm font-bold tabular-nums text-brand-700" x-text="rp(p.price)"></span>
+              <span class="text-sm font-bold tabular-nums text-brand-700" x-text="tilePrice(p)"></span>
+              <span class="text-xs text-slate-500" x-show="p.group" x-text="p.group && (p.variants.length + ' ' + text.variants)"></span>
               <span class="chip-amber absolute right-2 top-2" x-show="p.low">{{ t("pos.low") }}</span>
-              <span class="absolute left-2 top-2 grid h-7 min-w-[28px] place-items-center rounded-full bg-brand-600 px-2 text-xs font-bold text-white" x-show="qtyOf(p.id)" x-text="qtyOf(p.id)"></span>
+              <span class="absolute left-2 top-2 grid h-7 min-w-[28px] place-items-center rounded-full bg-brand-600 px-2 text-xs font-bold text-white" x-show="tileQty(p)" x-text="tileQty(p)"></span>
             </button>
           </li>
         </template>
       </ul>
     </div>
   </section>
+
+  {# ── Variant picker: colour / size of one model ── #}
+  <div class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" x-show="pick" x-cloak x-transition.opacity
+       role="dialog" aria-modal="true" aria-labelledby="pick-title" @keydown.escape.window="pick = null" @click.self="pick = null">
+    <div class="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl">
+      <div class="mb-3 flex items-center justify-between gap-3">
+        <h2 id="pick-title" class="text-lg font-bold text-slate-900" x-text="pick && pick.name"></h2>
+        <button type="button" class="btn-ghost px-3" @click="pick = null" aria-label="{{ t('common.close') }}">{{ icon("x-mark") }}</button>
+      </div>
+      <p class="mb-3 text-sm text-slate-500">{{ t("pos.pick_variant") }}</p>
+      <ul class="grid max-h-[60dvh] grid-cols-2 gap-2 overflow-y-auto">
+        <template x-for="v in (pick ? pick.variants : [])" :key="v.id">
+          <li><button type="button" @click="choose(v)" class="relative flex min-h-[64px] w-full flex-col items-start rounded-2xl p-3 text-left ring-1 ring-slate-200 hover:bg-brand-50 hover:ring-brand-300" :aria-label="v.name">
+            <span class="font-semibold text-slate-900" x-text="v.variant"></span>
+            <span class="text-sm tabular-nums text-brand-700" x-text="rp(v.price)"></span>
+            <span class="chip-amber absolute right-2 top-2" x-show="v.low">{{ t("pos.low") }}</span>
+            <span class="absolute bottom-2 right-2 grid h-6 min-w-[24px] place-items-center rounded-full bg-brand-600 px-1.5 text-xs font-bold text-white" x-show="qtyOf(v.id)" x-text="qtyOf(v.id)"></span>
+          </button></li>
+        </template>
+      </ul>
+    </div>
+  </div>
 
   {# ── Phones: bar that opens the order sheet ── #}
   <button type="button" class="fixed inset-x-4 bottom-4 z-30 flex min-h-[56px] items-center justify-between rounded-2xl bg-brand-600 px-5 text-white shadow-lg md:hidden"

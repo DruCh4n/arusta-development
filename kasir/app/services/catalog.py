@@ -21,6 +21,7 @@ UNITS = ("pcs", "cup", "porsi", "botol", "bungkus", "lembar", "kg", "gram", "lit
 MAX_IMAGE = 300 * 1024
 SKU_RE = re.compile(r"^[A-Za-z0-9._/-]{1,40}$")
 PRODUCT_FIELDS = ("name", "sku", "category_id", "price", "unit", "tracks_stock", "min_stock", "emoji", "active")
+VARIANT_FIELDS = ("variant_of", "variant_color", "variant_size")
 MANAGERS = ("owner", "manager")
 
 
@@ -94,10 +95,11 @@ def save_category(db: Session, actor: Actor, category_id: uuid.UUID | None, data
 def products(db: Session, actor: Actor, q: str = "", category_id: uuid.UUID | None = None,
              include_inactive: bool = True) -> list[Product]:
     actor.require(*MANAGERS)
-    stmt = select(Product).order_by(Product.name)
+    stmt = select(Product).where(Product.variant_of.is_(None)).order_by(Product.name)
     if q:
         like = f"%{q.strip()}%"
-        stmt = stmt.where(Product.name.ilike(like) | Product.sku.ilike(like))
+        hits = select(Product.variant_of).where(Product.variant_of.is_not(None), Product.name.ilike(like) | Product.sku.ilike(like))
+        stmt = stmt.where(Product.name.ilike(like) | Product.sku.ilike(like) | Product.id.in_(hits))
     if category_id:
         stmt = stmt.where(Product.category_id == category_id)
     if not include_inactive:
@@ -206,6 +208,10 @@ def _clean_product(db: Session, data: dict, product_id: uuid.UUID | None) -> dic
         if cid in recipe:
             errors["recipe"] = "err.recipe_duplicate"
         recipe[cid] = q  # type: ignore[assignment]
+    if product_id and is_model(db, product_id):
+        tracks, min_stock = False, Decimal("0")  # a model has no stock of its own: each variant has
+        if recipe:
+            errors["recipe"] = "err.model_recipe"
     if recipe and tracks:
         errors["tracks_stock"] = "err.recipe_and_stock"
     if recipe and product_id and db.scalar(select(func.count()).select_from(RecipeItem).where(RecipeItem.component_id == product_id)):
@@ -221,7 +227,7 @@ def _clean_product(db: Session, data: dict, product_id: uuid.UUID | None) -> dic
 
 
 def _snap(p: Product) -> dict:
-    d = audit.snapshot(p, PRODUCT_FIELDS)
+    d = audit.snapshot(p, PRODUCT_FIELDS + (VARIANT_FIELDS if p.variant_of else ()))
     d["recipe"] = {str(r.component_id): str(r.quantity.normalize()) for r in p.recipe}
     d["image_version"] = p.image_version
     return d
@@ -271,17 +277,178 @@ def create_product(db: Session, actor: Actor, data: dict) -> Product:
 
 def update_product(db: Session, actor: Actor, product_id: uuid.UUID, data: dict) -> Product:
     p = get_product(db, actor, product_id)
+    if p.variant_of is not None:
+        return update_variant(db, actor, p, data)
     before = _snap(p)
     c = _clean_product(db, data, p.id)
     _apply(db, p, c)
     flush_unique(db, None, {"sku": "err.sku_taken"})
     _apply_image(db, p, c)
+    _sync_variants(db, p)
     db.flush()
     db.refresh(p)
     after = _snap(p)
     if after != before:
         audit.record(db, actor, "update", "product", p.id, before=before, after=after)
     return p
+
+
+# ── Variants (a model with one product per colour/size, each with its own stock) ──
+def variant_label(color: str | None, size: str | None) -> str:
+    return " ".join(x for x in (color, size) if x)
+
+
+def variant_name(model_name: str, color: str | None, size: str | None) -> str:
+    return f"{model_name} · {variant_label(color, size)}"
+
+
+def is_model(db: Session, product_id: uuid.UUID) -> bool:
+    return db.scalar(select(func.count()).select_from(Product).where(Product.variant_of == product_id)) > 0
+
+
+def variants(db: Session, model_id: uuid.UUID) -> list[Product]:
+    return list(db.scalars(select(Product).where(Product.variant_of == model_id)
+                           .order_by(func.lower(func.coalesce(Product.variant_color, "")), Product.variant_size)))
+
+
+def variant_counts(db: Session) -> dict[uuid.UUID, int]:
+    return dict(db.execute(select(Product.variant_of, func.count()).where(Product.variant_of.is_not(None))
+                           .group_by(Product.variant_of)).all())
+
+
+def _sync_variants(db: Session, model: Product) -> None:
+    """Variants share the model's name, category, unit and emoji."""
+    for v in variants(db, model.id):
+        v.name = variant_name(model.name, v.variant_color, v.variant_size)
+        v.category_id, v.unit, v.emoji = model.category_id, model.unit, model.emoji
+
+
+def _split(v, limit: int, key: str, errors: dict) -> list[str]:
+    out: list[str] = []
+    for part in str(v or "").replace(";", ",").split(","):
+        part = " ".join(part.split())
+        if not part:
+            continue
+        if len(part) > limit:
+            errors[key] = "err.too_long"
+        elif part.lower() not in {x.lower() for x in out}:
+            out.append(part)
+    return out
+
+
+def _sku_part(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "", s).upper()[:8]
+
+
+def add_variants(db: Session, actor: Actor, model_id: uuid.UUID, data: dict) -> int:
+    """Make one variant for every colour × size that does not exist yet. Returns how many were made.
+
+    data: colors ("Hitam, Coklat"), sizes ("50, 52"), price (default: the model's), sku_prefix, min_stock.
+    The first variants turn the product into a model: it stops tracking stock (each variant tracks its own)."""
+    m = get_product(db, actor, model_id)
+    errors: dict[str, str] = {}
+    if m.variant_of is not None:
+        raise Invalid({"colors": "err.variant_of_variant"})
+    colors = _split(data.get("colors"), 30, "colors", errors)
+    sizes = _split(data.get("sizes"), 20, "sizes", errors)
+    if not colors and not sizes:
+        errors.setdefault("colors", "err.variant_empty")
+    if len(colors or [None]) * len(sizes or [None]) > 100:
+        errors["colors"] = "err.variant_many"
+    price = parse_rupiah(data.get("price"), "price", errors, required=False)
+    if price is None:
+        price = m.price
+    prefix = str(data.get("sku_prefix") or "").strip()
+    if prefix and not re.fullmatch(r"[A-Za-z0-9._/-]{1,20}", prefix):
+        errors["sku_prefix"] = "err.sku"
+    min_stock = Decimal("0")
+    if str(data.get("min_stock") or "").strip():
+        try:
+            min_stock = Decimal(str(data["min_stock"]).replace(",", "."))
+            if min_stock < 0:
+                raise InvalidOperation
+        except InvalidOperation:
+            errors["min_stock"] = "err.number"
+    first = not is_model(db, m.id)
+    if first:
+        if m.recipe:
+            errors["colors"] = "err.model_recipe"
+        elif db.scalar(select(func.count()).select_from(RecipeItem).where(RecipeItem.component_id == m.id)):
+            errors["colors"] = "err.model_component"
+        elif m.tracks_stock:
+            from .stock import onhand_total  # local import: stock imports catalog
+            if onhand_total(db, m.id) != 0:
+                errors["colors"] = "err.model_has_stock"
+    if errors:
+        raise Invalid(errors)
+    if first and m.tracks_stock:
+        before = _snap(m)
+        m.tracks_stock, m.min_stock = False, Decimal("0")
+        db.flush()
+        audit.record(db, actor, "update", "product", m.id, before=before, after=_snap(m))
+    existing = {(str(v.variant_color or "").lower(), str(v.variant_size or "").lower()) for v in variants(db, m.id)}
+    made = 0
+    for color in colors or [None]:
+        for size in sizes or [None]:
+            if (str(color or "").lower(), str(size or "").lower()) in existing:
+                continue
+            sku = "-".join(x for x in (prefix, _sku_part(color or ""), _sku_part(size or "")) if x)[:40] if prefix else None
+            v = Product(company_id=m.company_id, variant_of=m.id, variant_color=color, variant_size=size,
+                        name=variant_name(m.name, color, size), sku=sku, category_id=m.category_id, price=price,
+                        unit=m.unit, tracks_stock=True, min_stock=min_stock, emoji=m.emoji, active=True, recipe=[])
+            flush_unique(db, v, {"sku_prefix": "err.sku_taken"})
+            audit.record(db, actor, "create", "product", v.id, after=_snap(v))
+            made += 1
+    return made
+
+
+def update_variant(db: Session, actor: Actor, v: Product, data: dict) -> Product:
+    """Colour, size, SKU, price, minimum stock and on/off of one variant. Name, category, unit come from the model."""
+    m = db.get(Product, v.variant_of)
+    errors: dict[str, str] = {}
+    color = " ".join(str(data.get("variant_color") or "").split()) or None
+    size = " ".join(str(data.get("variant_size") or "").split()) or None
+    if color and len(color) > 30:
+        errors["variant_color"] = "err.too_long"
+    if size and len(size) > 20:
+        errors["variant_size"] = "err.too_long"
+    if not color and not size:
+        errors["variant_color"] = "err.variant_empty"
+    taken = db.scalar(select(func.count()).select_from(Product).where(
+        Product.variant_of == m.id, Product.id != v.id,
+        func.lower(func.coalesce(Product.variant_color, "")) == (color or "").lower(),
+        func.lower(func.coalesce(Product.variant_size, "")) == (size or "").lower()))
+    if taken:
+        errors["variant_color"] = "err.variant_taken"
+    sku = (data.get("sku") or "").strip() or None
+    if sku and not SKU_RE.match(sku):
+        errors["sku"] = "err.sku"
+    price = parse_rupiah(data.get("price"), "price", errors)
+    tracks = bool(data.get("tracks_stock"))
+    min_stock = Decimal("0")
+    if tracks and str(data.get("min_stock") or "").strip():
+        try:
+            min_stock = Decimal(str(data["min_stock"]).replace(",", "."))
+            if min_stock < 0:
+                raise InvalidOperation
+        except InvalidOperation:
+            errors["min_stock"] = "err.number"
+    if not tracks and db.scalar(select(func.count()).select_from(RecipeItem).where(RecipeItem.component_id == v.id)):
+        errors["tracks_stock"] = "err.component_needs_stock"
+    if errors:
+        raise Invalid(errors)
+    before = _snap(v)
+    v.variant_color, v.variant_size, v.sku, v.price = color, size, sku, price
+    v.tracks_stock, v.min_stock, v.active = tracks, min_stock, bool(data.get("active", True))
+    v.name = variant_name(m.name, color, size)
+    v.category_id, v.unit, v.emoji = m.category_id, m.unit, m.emoji
+    v.updated_at = func.now()
+    flush_unique(db, None, {"sku": "err.sku_taken"})
+    db.refresh(v)
+    after = _snap(v)
+    if after != before:
+        audit.record(db, actor, "update", "product", v.id, before=before, after=after)
+    return v
 
 
 def image(db: Session, actor: Actor, product_id: uuid.UUID) -> ProductImage:
@@ -347,23 +514,42 @@ class MenuItem:
     emoji: str | None
     image_version: int
     sku: str | None
+    image_id: uuid.UUID | None = None     # whose photo to show (a variant without one shows its model's)
+    model_id: uuid.UUID | None = None     # set on variants: the till groups them under one tile
+    model_name: str = ""
+    variant: str = ""
 
 
 def menu(db: Session, actor: Actor, branch_id: uuid.UUID) -> list[MenuItem]:
     """Active products available in a branch with the price actually charged there. Constant query count, no N+1.
 
-    Ingredients (used in a recipe and priced Rp 0, e.g. coffee beans) are not sold on their own, so they are left out."""
+    Ingredients (used in a recipe and priced Rp 0, e.g. coffee beans) are not sold on their own, so they are left out.
+    A model with variants is not sold itself; its variants are, while the model is active and available too."""
     actor.require_branch(branch_id)
     overrides = {bp.product_id: bp for bp in db.scalars(select(BranchProduct).where(BranchProduct.branch_id == branch_id))}
     ingredients = select(RecipeItem.component_id).distinct()
-    out = []
-    for p in db.scalars(select(Product).where(Product.active, ~((Product.price == 0) & Product.id.in_(ingredients)))
-                        .order_by(Product.name)):
+    model_ids = set(db.scalars(select(Product.variant_of).where(Product.variant_of.is_not(None)).distinct()))
+    rows = list(db.scalars(select(Product).where(Product.active, ~((Product.price == 0) & Product.id.in_(ingredients)))
+                           .order_by(Product.name)))
+
+    def sold_here(p: Product) -> bool:
         bp = overrides.get(p.id)
-        if bp is not None and not bp.available:
+        return bp is None or bp.available
+
+    models = {p.id: p for p in rows if p.id in model_ids and sold_here(p)}
+    out = []
+    for p in rows:
+        if p.id in model_ids or not sold_here(p):
             continue
+        m = models.get(p.variant_of) if p.variant_of else None
+        if p.variant_of and m is None:
+            continue
+        bp = overrides.get(p.id)
         price = bp.price_override if bp is not None and bp.price_override is not None else p.price
-        out.append(MenuItem(p.id, p.name, p.category_id, price, p.price, p.unit, p.emoji, p.image_version, p.sku))
+        img_id, img_v = (p.id, p.image_version) if p.image_version or m is None else (m.id, m.image_version)
+        out.append(MenuItem(p.id, p.name, p.category_id, price, p.price, p.unit, p.emoji, img_v, p.sku, img_id,
+                            m.id if m else None, m.name if m else "",
+                            variant_label(p.variant_color, p.variant_size) if m else ""))
     return out
 
 
