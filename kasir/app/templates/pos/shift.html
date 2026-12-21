@@ -13,12 +13,13 @@
       <div><p class="text-xs text-slate-500">{{ t("shift.takings") }}</p><p class="text-xl font-bold tabular-nums">{{ summary.total|rupiah }}</p></div>
       <div><p class="text-xs text-slate-500">{{ t("shift.opening_cash") }}</p><p class="text-xl font-bold tabular-nums">{{ shift.opening_cash|rupiah }}</p></div>
       <div><p class="text-xs text-slate-500">{{ t("shift.voids") }}</p><p class="text-xl font-bold">{{ summary.voids }}</p></div>
+      {% if summary.cash_in or summary.cash_out %}<div><p class="text-xs text-slate-500">{{ t("cash.in_out") }}</p><p class="text-xl font-bold tabular-nums"><span class="text-emerald-700">+{{ summary.cash_in|rupiah }}</span> <span class="text-rose-700">−{{ summary.cash_out|rupiah }}</span></p></div>{% endif %}
       {% if summary.refunds %}<div><p class="text-xs text-slate-500">{{ t("ret.refunds") }}</p><p class="text-xl font-bold text-rose-700">−{{ summary.refunds|rupiah }}</p></div>{% endif %}
     </div>
     <table class="w-full text-sm">
       <thead><tr class="text-left text-xs uppercase tracking-wide text-slate-500"><th class="py-2">{{ t("pos.method") }}</th><th class="py-2 text-right">{{ t("shift.expected") }}</th><th class="py-2 text-right">{{ t("shift.counted") }}</th><th class="py-2 text-right">{{ t("shift.difference") }}</th></tr></thead>
       <tbody class="divide-y divide-slate-100 tabular-nums">
-        <tr><td class="py-2 font-medium">{{ t("pay.cash") }} <span class="text-xs text-slate-500">({{ t("shift.incl_opening") }})</span></td><td class="py-2 text-right">{{ summary.expected_cash|rupiah }}</td>
+        <tr><td class="py-2 font-medium">{{ t("pay.cash") }} <span class="text-xs text-slate-500">({{ t("shift.incl_opening") }}{% if summary.cash_in or summary.cash_out %}, {{ t("cash.incl") }}{% endif %})</span></td><td class="py-2 text-right">{{ summary.expected_cash|rupiah }}</td>
           <td class="py-2 text-right">{{ shift.counted_cash|rupiah if shift.closed_at else "—" }}</td>
           {% set d = (shift.counted_cash - shift.expected_cash) if shift.closed_at else none %}
           <td class="py-2 text-right font-semibold {{ 'text-rose-700' if d and d < 0 else 'text-emerald-700' if d and d > 0 }}">{{ (("+" if d > 0 else "−" if d < 0 else "") ~ (d|abs)|rupiah) if d is not none else "—" }}</td></tr>
@@ -41,6 +42,36 @@
     <div><label class="label" for="close_note">{{ t("pos.note") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
       <input class="{{ cls(errors, 'close_note') }}" id="close_note" name="close_note" maxlength="300" value="{{ values.get('close_note') or '' }}">{{ err(errors, 'close_note') }}</div>
     <button class="btn-danger w-full" data-busy="{{ t('common.saving') }}">{{ icon("stop") }}{{ t("shift.close") }}</button>
+  </form>
+  {% endif %}
+</div>
+<div id="cash" class="mt-8 grid gap-6 lg:grid-cols-3">
+  <section class="card p-6 lg:col-span-2">
+    <h2 class="mb-3 font-semibold text-slate-900">{{ t("cash.title") }}</h2>
+    {% if cash_rows %}
+    <ul class="divide-y divide-slate-100 text-sm">{% for r in cash_rows %}
+      <li class="flex flex-wrap items-start justify-between gap-2 py-2">
+        <span><span class="{{ 'chip-emerald' if r.move.kind == 'in' else 'chip-rose' }}">{{ t("cash." ~ r.move.kind) }}</span>
+          <span class="ml-1 text-slate-700">{{ r.move.reason }}</span><br><span class="text-xs text-slate-500">{{ r.move.created_at|wib }} · {{ r.by }}</span></span>
+        <span class="font-semibold tabular-nums {{ 'text-emerald-700' if r.move.kind == 'in' else 'text-rose-700' }}">{{ "+" if r.move.kind == "in" else "−" }}{{ r.move.amount|rupiah }}</span></li>
+    {% endfor %}</ul>
+    {% else %}<p class="text-sm text-slate-500">{{ t("cash.empty") }}</p>{% endif %}
+  </section>
+  {% if can_cash %}
+  <form method="post" action="/shifts/{{ shift.id }}/cash" class="card h-fit space-y-4 p-6" novalidate data-confirm="{{ t('cash.confirm') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="font-semibold text-slate-900">{{ t("cash.add") }}</h2>
+    <fieldset><legend class="sr-only">{{ t("cash.kind") }}</legend><div class="grid grid-cols-2 gap-2">
+      {% for k in ("out", "in") %}<label class="flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm font-medium ring-1 ring-slate-200"><input type="radio" name="kind" value="{{ k }}"{{ " checked" if values.get("cash_kind", "out") == k }}> {{ t("cash." ~ k) }}</label>{% endfor %}
+    </div>{{ err(errors, 'cash_kind') }}</fieldset>
+    <div><label class="label" for="cash_amount_display">{{ t("cash.amount") }}</label>
+      <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+        <input class="{{ cls(errors, 'cash_amount') }} pl-10 text-right text-lg tabular-nums" id="cash_amount_display" inputmode="numeric" autocomplete="off" data-rupiah="amount" value="{{ values.get('cash_amount')|dots }}"{{ aria(errors, 'cash_amount') }}></div>
+      <input type="hidden" name="amount" value="{{ values.get('cash_amount') or '' }}">{{ err(errors, 'cash_amount') }}
+      {% if not actor.has("owner", "manager") %}<p class="mt-1 text-xs text-slate-500">{{ t("cash.limit_note", limit=cash_limit|rupiah) }}</p>{% endif %}</div>
+    <div><label class="label" for="cash_reason">{{ t("cash.reason") }}</label>
+      <input class="{{ cls(errors, 'cash_reason') }}" id="cash_reason" name="reason" maxlength="300" placeholder="{{ t('cash.reason_hint') }}" value="{{ values.get('cash_reason') or '' }}"{{ aria(errors, 'cash_reason') }}>{{ err(errors, 'cash_reason') }}</div>
+    <button class="btn-primary w-full" data-busy="{{ t('common.saving') }}">{{ icon("banknotes") }}{{ t("cash.save") }}</button>
   </form>
   {% endif %}
 </div>

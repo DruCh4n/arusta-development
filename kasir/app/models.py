@@ -23,6 +23,7 @@ class Company(Base):
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0"))
     tax_name: Mapped[str] = mapped_column(default="")
     grace_minutes: Mapped[int] = mapped_column(default=10)
+    cash_out_limit: Mapped[int] = mapped_column(BigInteger, default=500000)
     feature_optical: Mapped[bool] = mapped_column(default=False)
     receipt_header: Mapped[str] = mapped_column(Text, default="")
     receipt_footer: Mapped[str] = mapped_column(Text, default="")
@@ -563,3 +564,16 @@ class SaleReturnLine(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     amount: Mapped[int] = mapped_column(BigInteger)
     commission: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class CashMove(Base):
+    """Cash put into (in) or taken out of (out) the drawer during a shift, with a reason. Insert-only."""
+    __tablename__ = "cash_moves"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    shift_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str]
+    amount: Mapped[int] = mapped_column(BigInteger)
+    reason: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))

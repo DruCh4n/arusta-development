@@ -56,6 +56,7 @@ def test_kopi_history_is_consistent(seeded):
         assert kinds == {"receive", "transfer", "waste", "count"}
         assert s.scalar(text("select count(*) from shifts where closed_at is null")) == 3  # today's shifts are open
         assert s.scalar(text("select count(*) from sale_returns")) == 2  # two customer returns, refunded today
+        assert s.scalar(text("select count(*) from cash_moves")) == 4  # cash in on each open shift, one cash out
         assert s.scalar(text("select count(*) from attendance_logs")) > 50
         assert s.scalar(text("select count(*) from schedules where day > current_date")) > 0
         # the next sale today continues the receipt numbering

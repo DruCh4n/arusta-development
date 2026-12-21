@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, Response
 
 from ..actor import Invalid
 from ..clock import today_wib
-from ..models import CompanyImage
+from ..models import Company, CompanyImage
 from ..services import branches, catalog, pos, returns, shifts
 from ..web import Ctx, form_dict, redirect, render, user_ctx
 
@@ -101,7 +101,22 @@ def _shift_page(ctx: Ctx, s, errors=None, values=None, status_code=200):
     branch = next((b for b in branches.visible(ctx.db, ctx.actor) if b.id == s.branch_id), None)
     can_close = s.closed_at is None and (s.user_id == ctx.actor.id or ctx.actor.has("owner", "manager")) and not ctx.actor.is_admin
     return render(ctx, "pos/shift.html", status_code=status_code, shift=s, summary=sm, sales=sales, branch=branch,
-                  can_close=can_close, errors=errors or {}, values=values or {}, methods=shifts.METHODS)
+                  can_close=can_close, errors=errors or {}, values=values or {}, methods=shifts.METHODS,
+                  cash_rows=shifts.cash_moves(ctx.db, s.id), can_cash=shifts.can_move_cash(ctx.actor, s),
+                  cash_limit=ctx.db.get(Company, s.company_id).cash_out_limit)
+
+
+@router.post("/shifts/{shift_id}/cash")
+async def shift_cash(shift_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        shifts.add_cash_move(ctx.db, ctx.actor, shift_id, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        return _shift_page(ctx, shifts.get(ctx.db, ctx.actor, shift_id), {"cash_" + k: v for k, v in e.errors.items()},
+                           {"cash_" + k: v for k, v in f.items()}, 422)
+    ctx.db.commit()
+    return redirect(ctx, f"/shifts/{shift_id}#cash", ctx.t("cash.saved_" + ("in" if f.get("kind") == "in" else "out")))
 
 
 @router.get("/shifts/{shift_id}")

@@ -31,6 +31,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #5 · Staff commission per sale | ✅ |
 | Next #6 · Returns / refunds (partial) | ✅ |
 | Next #7 · Split payment in the POS | ✅ |
+| Next #8 · Cash in / out during a shift | ✅ |
 
 ## How it is put together
 
@@ -129,6 +130,11 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   amount, Add) and the rest with another, up to 4 parts. The parts must add up to the total exactly; only one part can
   be cash, and only cash gives change. Each part is its own payment row, so the receipt, the sales list and the shift
   count show every method. Works offline too (the outbox sends `payments: [...]`; old `payment: {...}` still works).
+- **Cash in / out (migration 0015).** On an open shift's page the cashier (or an owner/manager) records money put into
+  or taken out of the drawer without a sale, with an amount and a reason. Cash in adds to the expected cash, cash out
+  takes it away, so the closing count still matches. Entries can't be edited or deleted (add an opposite entry to fix a
+  mistake). A cash out above the company's limit (Settings, default Rp 500.000) needs an owner or manager, and never
+  more than the drawer holds. Each entry is in the shift history and the audit log.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

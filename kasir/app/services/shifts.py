@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..actor import Actor, Forbidden, Invalid, NotFound
-from ..models import Payment, Sale, SaleReturn, Shift, User
+from ..models import CashMove, Company, Payment, Sale, SaleReturn, Shift, User
 from . import audit
 from .catalog import parse_rupiah
 
@@ -65,6 +65,8 @@ class Summary:
     voids: int = 0
     total: int = 0
     refunds: int = 0
+    cash_in: int = 0                                         # cash put into the drawer without a sale
+    cash_out: int = 0                                        # cash taken out (expenses, to the safe)
 
 
 def summary(db: Session, s: Shift) -> Summary:
@@ -83,8 +85,64 @@ def summary(db: Session, s: Shift) -> Summary:
     counts = dict(db.execute(select(Sale.status, func.count()).where(Sale.shift_id == s.id).group_by(Sale.status)).all())
     out.sales, out.voids = counts.get("completed", 0), counts.get("void", 0)
     out.total = sum(out.expected.values())
-    out.expected_cash = s.opening_cash + out.expected["cash"]
+    for kind, amount in db.execute(select(CashMove.kind, func.sum(CashMove.amount)).where(CashMove.shift_id == s.id)
+                                   .group_by(CashMove.kind)):
+        setattr(out, "cash_" + kind, int(amount))
+    out.expected_cash = s.opening_cash + out.expected["cash"] + out.cash_in - out.cash_out
     return out
+
+
+@dataclass
+class CashRow:
+    move: CashMove
+    by: str
+
+
+def cash_moves(db: Session, shift_id: uuid.UUID) -> list[CashRow]:
+    return [CashRow(m, n) for m, n in db.execute(select(CashMove, User.name).join(User, User.id == CashMove.created_by)
+                                                  .where(CashMove.shift_id == shift_id).order_by(CashMove.created_at))]
+
+
+def can_move_cash(actor: Actor, s: Shift) -> bool:
+    return (s.closed_at is None and not actor.is_admin
+            and (s.user_id == actor.id or actor.has("owner", "manager")))
+
+
+def add_cash_move(db: Session, actor: Actor, shift_id: uuid.UUID, data: dict) -> CashMove:
+    """Cash in / out of an open shift's drawer. The shift's cashier, or an owner/manager of that branch.
+    A cash out above the company's limit needs an owner or manager; never more than the drawer holds."""
+    actor.require(*SELLERS)
+    actor.require_employee()
+    s = db.scalar(select(Shift).where(Shift.id == shift_id).with_for_update())
+    if s is None or not actor.can_branch(s.branch_id) or (actor.has("cashier") and s.user_id != actor.id):
+        raise NotFound()
+    if s.closed_at is not None:
+        raise Invalid({"amount": "err.shift_closed"})
+    if not can_move_cash(actor, s):
+        raise Forbidden()
+    errors: dict[str, str] = {}
+    kind = data.get("kind")
+    if kind not in ("in", "out"):
+        errors["kind"] = "err.cash_kind"
+    amount = parse_rupiah(data.get("amount"), "amount", errors)
+    if "amount" not in errors and not amount:
+        errors["amount"] = "err.cash_amount"
+    reason = " ".join(str(data.get("reason") or "").split())
+    if not 3 <= len(reason) <= 300:
+        errors["reason"] = "err.reason"
+    if not errors and kind == "out":
+        limit = db.get(Company, s.company_id).cash_out_limit
+        if amount > limit and not actor.has("owner", "manager"):
+            errors["amount"] = "err.cash_out_limit"
+        elif amount > summary(db, s).expected_cash:
+            errors["amount"] = "err.cash_out_drawer"
+    if errors:
+        raise Invalid(errors)
+    m = CashMove(company_id=s.company_id, shift_id=s.id, kind=kind, amount=amount, reason=reason, created_by=actor.id)
+    db.add(m)
+    db.flush()
+    audit.record(db, actor, "cash_" + kind, "shift", s.id, after={"amount": amount, "reason": reason})
+    return m
 
 
 def close_shift(db: Session, actor: Actor, shift_id: uuid.UUID, data: dict) -> Shift:

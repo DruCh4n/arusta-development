@@ -29,7 +29,7 @@ from .config import settings
 from .db import SessionLocal, set_company
 from .models import (AttendanceLog, Branch, Customer, OpticalOrder, OpticalRemake, OpticalRemakeLine, Payment, Prescription, Product, Sale, SaleLine, Schedule,
                      Shift, StockDocument, StockDocumentLine, StockMovement, User)
-from .services import branches, catalog, companies, optical, returns, users
+from .services import branches, catalog, companies, optical, returns, shifts, users
 
 PASSWORD = "demo12345"
 PIN = "123456"
@@ -509,7 +509,17 @@ def seed_kopi(days: int, code: str = CODES["kopi"], seed: int = 7) -> uuid.UUID 
                     [(cashiers[b], b, "pagi") for b in brs] + baristas, managers)
         db.commit()
         _demo_returns(db, owner, now)
+        _demo_cash(db, owner)
     return cid
+
+
+def _demo_cash(db: Session, owner: Actor) -> None:
+    """Cash in / out on today's open shifts: change topped up in the morning, ice bought at midday."""
+    for i, sid in enumerate(db.execute(text("select id from shifts where closed_at is null order by opened_at")).scalars()):
+        shifts.add_cash_move(db, owner, sid, {"kind": "in", "amount": "100000", "reason": "Tambah uang kembalian dari brankas"})
+        if i == 0:
+            shifts.add_cash_move(db, owner, sid, {"kind": "out", "amount": "25000", "reason": "Beli es batu 2 kantong"})
+    db.commit()
 
 
 def _demo_returns(db: Session, owner: Actor, now: datetime) -> None:
