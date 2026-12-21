@@ -30,7 +30,7 @@
   <h2 class="font-semibold text-slate-900">{{ t("dash.today", time=now.strftime("%H:%M")) }}</h2>
   <a href="/reports?preset=today" class="text-sm font-medium text-brand-700 hover:underline">{{ t("dash.see_reports") }} →</a>
 </div>
-<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
   {{ kpi_tile(t("rep.k_sales"), k.now.sales|rupiah, ch["sales"], "banknotes", "/reports?preset=today") }}
   {{ kpi_tile(t("rep.k_transactions"), k.now.transactions|dots, ch["transactions"], "receipt-percent", "/sales") }}
   {{ kpi_tile(t("rep.k_basket"), k.now.basket|rupiah, ch["basket"], "shopping-bag") }}

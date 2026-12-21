@@ -48,3 +48,13 @@
     .table-stack td[data-label]::before { content: attr(data-label); @apply font-medium text-slate-500; }
   }
 }
+
+/* KPI tiles: the number shrinks to fit its tile (container query units), more for long numbers like
+   "Rp 1.234.567.890", so it never spills out of the card at any screen width. */
+.kpi-tile { container-type: inline-size; }
+.kpi-value { font-size: 1.5rem; line-height: 1.15; }
+@supports (font-size: 1cqi) {
+  .kpi-value.kpi-s { font-size: min(1.875rem, 14cqi); }
+  .kpi-value.kpi-m { font-size: min(1.875rem, 10.5cqi); }
+  .kpi-value.kpi-l { font-size: min(1.875rem, 8.5cqi); }
+}
