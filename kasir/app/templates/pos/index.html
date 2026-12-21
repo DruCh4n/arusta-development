@@ -10,6 +10,8 @@
   "clear_confirm": t("pos.clear_confirm"), "exact": t("pos.exact"), "qris_paid": t("pos.qris_paid"),
   "confirm": t("pos.confirm"), "included": t("pos.included"), "qty": t("product.quantity"),
   "printer_fail": t("receipt.printer_fail"), "storage_fail": t("pos.storage_fail"),
+  "printer_ok": t("prn.connected_ok"), "printer_usb_help": t("prn.usb_help"), "drawer_opened": t("drawer.opened"),
+  "printer_ready": t("prn.ready"), "printer_none": t("prn.none"),
   "offline_note": t("receipt.offline_note"), "split_amount": t("pos.split_amount"), "over_limit": t("disc.over_limit"), "remove": t("pos.split_remove"),
   "methods": {"cash": t("pay.cash"), "qris": t("pay.qris"), "transfer": t("pay.transfer"), "card": t("pay.card")},
 }|tojson }}</script>
@@ -22,6 +24,9 @@
           <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-400">{{ icon("magnifying-glass") }}</span>
           <input class="input pl-10" type="search" x-model="q" placeholder="{{ t('product.search') }}" aria-label="{{ t('product.search') }}">
         </div>
+        <button type="button" class="btn-ghost min-h-[40px] px-3" @click="printerOpen = true; loadPrinter()" data-testid="printer-button"
+                :class="prOk ? 'text-emerald-700' : 'text-slate-500'" :title="prOk ? text.printer_ready : text.printer_none">
+          {{ icon("printer") }}<span class="sr-only">{{ t("prn.title") }}</span></button>
         <div class="relative" x-data="outboxBadge()" @keydown.escape.stop="open = false">
           <button type="button" class="min-h-[40px] whitespace-nowrap px-3" :class="tone()" @click="open = !open" data-testid="outbox-badge" aria-live="polite">
             <span class="inline-block h-2 w-2 rounded-full bg-current" :class="s.syncing && 'animate-pulse'" aria-hidden="true"></span>
@@ -280,12 +285,50 @@
     </template>
   </div>
 
+  {# ── Printer & cash drawer (this device only) ── #}
+  <div class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" x-show="printerOpen" x-cloak x-transition.opacity
+       role="dialog" aria-modal="true" aria-labelledby="prn-title" @keydown.escape.stop="printerOpen = false" @click.self="printerOpen = false">
+    <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div><h2 id="prn-title" class="text-lg font-bold text-slate-900">{{ t("prn.title") }}</h2>
+          <p class="text-sm text-slate-500">{{ t("prn.sub") }}</p></div>
+        <button type="button" class="btn-ghost px-2" @click="printerOpen = false">{{ icon("x-mark") }}<span class="sr-only">{{ t("common.close") }}</span></button>
+      </div>
+      <p class="mt-4 rounded-xl px-3 py-2 text-sm" :class="prOk ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-50 text-slate-600'" data-testid="printer-status">
+        <span x-show="prOk">{{ icon("check-circle", "inline h-5 w-5") }} {{ t("prn.ready") }} · <span x-text="{usb: 'USB', serial: 'Serial / COM', bluetooth: 'Bluetooth'}[pr.kind]"></span></span>
+        <span x-show="!prOk">{{ t("prn.none") }}</span></p>
+      <p class="mt-4 text-sm font-medium text-slate-700">{{ t("prn.connect") }}</p>
+      <div class="mt-2 grid grid-cols-3 gap-2">
+        <button type="button" class="btn-secondary px-2" :disabled="prBusy || !can.usb" @click="connectPrinter('usb')" data-testid="connect-usb">USB</button>
+        <button type="button" class="btn-secondary px-2" :disabled="prBusy || !can.serial" @click="connectPrinter('serial')">Serial / COM</button>
+        <button type="button" class="btn-secondary px-2" :disabled="prBusy || !can.bluetooth" @click="connectPrinter('bluetooth')">Bluetooth</button>
+      </div>
+      <p class="mt-2 text-xs text-slate-500" x-show="!can.usb && !can.serial && !can.bluetooth">{{ t("prn.unsupported") }}</p>
+      <p class="mt-2 text-xs text-slate-500" x-show="can.usb || can.serial">{{ t("prn.usb_help") }}</p>
+      <fieldset class="mt-4"><legend class="text-sm font-medium text-slate-700">{{ t("prn.paper") }}</legend>
+        <div class="mt-2 grid grid-cols-2 gap-2">
+          <template x-for="w in [58, 80]" :key="w"><label class="flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm ring-1 ring-slate-200">
+            <input type="radio" name="paper" :value="w" :checked="pr.paper === w" @change="pr.paper = w; savePrinter()"> <span x-text="w + ' mm'"></span></label></template>
+        </div></fieldset>
+      <label class="mt-4 flex items-start gap-3 text-sm"><input type="checkbox" class="mt-1" x-model="pr.auto" @change="savePrinter()" data-testid="auto-print">
+        <span><span class="font-medium text-slate-900">{{ t("prn.auto") }}</span><br><span class="text-slate-500">{{ t("prn.auto_help") }}</span></span></label>
+      <label class="mt-3 flex items-start gap-3 text-sm"><input type="checkbox" class="mt-1" x-model="pr.drawer" @change="savePrinter()">
+        <span><span class="font-medium text-slate-900">{{ t("prn.drawer") }}</span><br><span class="text-slate-500">{{ t("prn.drawer_help") }}</span></span></label>
+      <div class="mt-6 grid grid-cols-2 gap-2">
+        <button type="button" class="btn-secondary" :disabled="prBusy" @click="testPrint()">{{ icon("printer") }}{{ t("prn.test") }}</button>
+        <button type="button" class="btn-secondary" :disabled="prBusy" @click="openDrawer()" data-testid="open-drawer">{{ icon("inbox-arrow-down") }}{{ t("drawer.open") }}</button>
+      </div>
+      <p class="mt-2 text-xs text-slate-500">{{ t("drawer.open_help") }}</p>
+    </div>
+  </div>
+
   {# ── Done ── #}
   <div class="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" x-show="done" x-cloak x-transition.opacity role="dialog" aria-modal="true" aria-labelledby="done-title">
     <div class="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
       <div class="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-emerald-700">{{ icon("check-circle", "h-8 w-8") }}</div>
       <h2 id="done-title" class="text-lg font-bold text-slate-900">{{ t("pos.done") }}</h2>
       <p class="font-mono text-sm text-slate-500" x-text="done && done.receipt_no" data-testid="done-receipt-no"></p>
+      <p class="mt-1 text-sm text-emerald-700" x-show="done && done.printed" data-testid="done-printed">{{ icon("printer", "inline h-4 w-4") }} {{ t("prn.printed") }}</p>
       <p class="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900" x-show="done && done.offline">{{ icon("signal-slash", "inline h-5 w-5") }} {{ t("pos.saved_offline") }}</p>
       <dl class="mt-4 space-y-1 text-left tabular-nums">
         <div class="flex justify-between"><dt>{{ t("pos.total") }}</dt><dd class="font-semibold" x-text="done && rp(done.total)"></dd></div>

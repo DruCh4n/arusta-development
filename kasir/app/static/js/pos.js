@@ -16,6 +16,7 @@ function posScreen() {
   return {
     data, text, q: '', cat: '', cart: [], orderDiscount: 0, note: '', sheet: false,
     payOpen: false, method: 'cash', tendered: 0, reference: '', parts: [], splitOpen: false, partAmount: 0, apUser: '', apPin: '', apError: '', busy: false, error: '', done: null, saleId: null,
+    printerOpen: false, pr: { kind: '', paper: 58, auto: true, drawer: true }, prOk: false, prBusy: false, can: {},
 
     init() {
       try {
@@ -25,6 +26,8 @@ function posScreen() {
           this.orderDiscount = saved.orderDiscount || 0; this.note = saved.note || ''; this.saleId = saved.saleId || null;
         }
       } catch (e) { /* storage blocked: start empty */ }
+      this.loadPrinter();
+      this.flushDrawerLog();
       // Keep the product photos for offline use (the service worker stores them).
       const imgs = this.data.items.map((p) => p.image).filter(Boolean);
       if (this.data.qris) imgs.push(this.data.qris);
@@ -172,6 +175,7 @@ function posScreen() {
           this.done = res; this.payOpen = false;
           this.cart = []; this.orderDiscount = 0; this.note = ''; this.saleId = null; this.save();
           this.$nextTick(() => this.$refs.next && this.$refs.next.focus());
+          this.autoPrint(body.payments);
         } else if (r.status === 401 || r.redirected) {
           this.error = 'Login?';
         } else {
@@ -228,15 +232,91 @@ function posScreen() {
       this.payOpen = false;
       this.cart = []; this.orderDiscount = 0; this.note = ''; this.saleId = null; this.save();
       this.$nextTick(() => this.$refs.next && this.$refs.next.focus());
+      this.autoPrint(body.payments);
     },
-    async printDirect() {
+    async receiptData(done) {
+      if (done.offline) return done.receipt;
+      const r = await fetch(done.receipt_url + '.json');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    },
+    async printDirect() {  // the "print" button: a reprint never opens the drawer
       try {
-        if (this.done.offline) { await window.KasirPrinter.print(this.done.receipt); return; }
-        const r = await fetch(this.done.receipt_url + '.json');
-        await window.KasirPrinter.print(await r.json());
+        await window.KasirPrinter.print(await this.receiptData(this.done));
+        this.done.printed = true; this.loadPrinter();
       } catch (e) {
         window.toast(this.text.printer_fail + ' ' + (e.message || ''), 'error');
       }
+    },
+
+    // ── Printer & cash drawer (settings are per device) ──
+    async loadPrinter() {
+      const P = window.KasirPrinter;
+      if (!P) return;
+      this.pr = P.settings(); this.can = P.supported();
+      this.prOk = await P.ready();
+    },
+    savePrinter() { window.KasirPrinter && window.KasirPrinter.save(this.pr); },
+    // After a paid sale: print by itself on a remembered printer, and open the drawer when cash changed hands.
+    async autoPrint(payments) {
+      const P = window.KasirPrinter;
+      const done = this.done;
+      if (!P || !done) return;
+      const st = P.settings();
+      if (!st.auto || !st.kind || !(await P.ready())) return;
+      const cash = (payments || []).some((p) => p.method === 'cash');
+      try {
+        await P.print(await this.receiptData(done), null, { auto: true, drawer: st.drawer && cash });
+        done.printed = true;
+      } catch (e) {
+        window.toast(this.text.printer_fail + ' ' + (e.message || ''), 'error');
+      }
+    },
+    async connectPrinter(how) {
+      this.prBusy = true;
+      try {
+        await window.KasirPrinter.connect(how);
+        await this.loadPrinter();
+        window.toast(this.text.printer_ok, 'success');
+      } catch (e) {
+        if (e && e.name === 'NotFoundError') return;  // the cashier closed the chooser
+        window.toast(this.text.printer_fail + ' ' + (e.message || '') + (how === 'usb' ? ' ' + this.text.printer_usb_help : ''), 'error');
+      } finally { this.prBusy = false; }
+    },
+    async testPrint() {
+      this.prBusy = true;
+      try { await window.KasirPrinter.test(this.data.receipt.store); await this.loadPrinter(); } catch (e) {
+        window.toast(this.text.printer_fail + ' ' + (e.message || ''), 'error');
+      } finally { this.prBusy = false; }
+    },
+    // "Buka laci": open the drawer without a sale. Always written to the activity log (later, if offline).
+    async openDrawer() {
+      this.prBusy = true;
+      try {
+        await window.KasirPrinter.openDrawer();
+        await this.logDrawer(new Date().toISOString());
+        window.toast(this.text.drawer_opened, 'success');
+      } catch (e) {
+        window.toast(this.text.printer_fail + ' ' + (e.message || ''), 'error');
+      } finally { this.prBusy = false; }
+    },
+    drawerKey() { return 'kasir.drawerlog.' + this.data.shift; },
+    async logDrawer(at) {
+      let q = [];
+      try { q = JSON.parse(localStorage.getItem(this.drawerKey()) || '[]'); } catch (e) { /* ignore */ }
+      q.push(at);
+      try { localStorage.setItem(this.drawerKey(), JSON.stringify(q.slice(-20))); } catch (e) { /* ignore */ }
+      await this.flushDrawerLog();
+    },
+    async flushDrawerLog() {
+      let q = [];
+      try { q = JSON.parse(localStorage.getItem(this.drawerKey()) || '[]'); } catch (e) { return; }
+      if (!q.length || navigator.onLine === false) return;
+      try {
+        const r = await fetch('/pos/drawer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
+          body: JSON.stringify({ shift_id: this.data.shift, times: q }) });
+        if (r.ok) localStorage.removeItem(this.drawerKey());
+      } catch (e) { /* offline: kept for the next try */ }
     },
   };
 }

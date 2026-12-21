@@ -1,12 +1,13 @@
 """Cash shifts: open with opening cash, close with counted cash; expected vs counted per payment method."""
 import uuid
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..actor import Actor, Forbidden, Invalid, NotFound
-from ..models import CashMove, Company, Payment, Sale, SaleReturn, Shift, User
+from ..models import AuditLog, CashMove, Company, Payment, Sale, SaleReturn, Shift, User
 from . import audit
 from .catalog import parse_rupiah
 
@@ -178,3 +179,52 @@ def visible(db: Session, actor: Actor, limit: int = 50) -> list[tuple[Shift, str
     elif not actor.all_branches:
         q = q.where(Shift.branch_id.in_(actor.branch_ids or {uuid.UUID(int=0)}))
     return list(db.execute(q).tuples())
+
+
+# ── Cash drawer opened by hand (no sale) ──────────────────────────────────
+MAX_DRAWER_LOG = 20
+
+
+@dataclass
+class DrawerRow:
+    at: datetime
+    by: str
+    offline: bool
+
+
+def log_drawer(db: Session, actor: Actor, shift_id: uuid.UUID, times: list) -> int:
+    """Record "drawer opened without a sale" on the cashier's own shift (or by an owner/manager of that branch).
+    `times` are when it opened on the tablet (ISO); opens made offline arrive later in one batch."""
+    s = get(db, actor, shift_id)
+    if s.user_id != actor.id and not actor.has("owner", "manager"):
+        raise Forbidden()
+    if not isinstance(times, list) or not times:
+        times = [None]
+    now = datetime.now(timezone.utc)
+    n = 0
+    for v in times[:MAX_DRAWER_LOG]:
+        try:
+            at = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+            if not (now - timedelta(days=2) <= at <= now + timedelta(minutes=5)):
+                raise ValueError
+        except ValueError:
+            at = now
+        audit.record(db, actor, "drawer_open", "shift", s.id,
+                     after={"opened_at": at.isoformat(), "late": (now - at) > timedelta(minutes=2)})
+        n += 1
+    return n
+
+
+def drawer_opens(db: Session, shift_id: uuid.UUID) -> list[DrawerRow]:
+    rows = db.execute(select(AuditLog.after, AuditLog.at, AuditLog.actor_name)
+                      .where(AuditLog.action == "drawer_open", AuditLog.entity == "shift", AuditLog.entity_id == str(shift_id))
+                      .order_by(AuditLog.id)).all()
+    out = []
+    for after, logged, who in rows:
+        try:
+            at = datetime.fromisoformat((after or {})["opened_at"])
+        except (KeyError, ValueError, TypeError):
+            at = logged
+        out.append(DrawerRow(at, who, bool((after or {}).get("late"))))
+    return out

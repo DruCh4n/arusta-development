@@ -35,6 +35,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #9 · Discount limits per role + manager PIN | ✅ |
 | Next #10 · Purchase orders to suppliers | ✅ |
 | Next #11 · Excel export | ✅ |
+| Next #12 · USB printer + automatic cash drawer | ✅ |
 
 ## How it is put together
 
@@ -155,6 +156,12 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   Attendance recap and Commission (summary + the sales behind it). Same filters and rights as the page (owners and
   managers). Money is a plain number with thousand separators so SUM works, dates are real dates (WIB), text is always
   stored as text (a name like `=1+1` never becomes a formula), and a sheet stops at 50,000 rows with a note.
+- **USB printer + cash drawer (no migration).** The printer button on the cashier screen connects a thermal
+  printer once per device over USB (WebUSB), Serial/COM or Bluetooth (Chrome/Edge); the browser remembers it.
+  Then every paid sale prints by itself, and the drawer plugged into the printer's DK port opens for cash payments
+  only (ESC p kick sent before the receipt). Settings per device: paper 58/80 mm, auto print, drawer on cash.
+  "Buka laci" opens the drawer without a sale and writes it to the activity log (queued on the tablet when offline)
+  and to the shift page. Without a supported browser (e.g. Safari on iPhone) the browser print window still works.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

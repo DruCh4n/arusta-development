@@ -56,6 +56,12 @@
         <span class="font-semibold tabular-nums {{ 'text-emerald-700' if r.move.kind == 'in' else 'text-rose-700' }}">{{ "+" if r.move.kind == "in" else "−" }}{{ r.move.amount|rupiah }}</span></li>
     {% endfor %}</ul>
     {% else %}<p class="text-sm text-slate-500">{{ t("cash.empty") }}</p>{% endif %}
+    <h3 id="drawer" class="mb-2 mt-6 text-sm font-semibold text-slate-900">{{ icon("inbox-arrow-down", "inline h-5 w-5") }} {{ t("drawer.title") }}</h3>
+    {% if drawer_rows %}
+    <ul class="space-y-1 text-sm text-slate-700">{% for r in drawer_rows %}
+      <li>{{ r.at|wib }} · {{ r.by }}{% if r.late %} <span class="chip-amber">{{ t("drawer.offline") }}</span>{% endif %}</li>
+    {% endfor %}</ul>
+    {% else %}<p class="text-sm text-slate-500">{{ t("drawer.none") }}</p>{% endif %}
   </section>
   {% if can_cash %}
   <form method="post" action="/shifts/{{ shift.id }}/cash" class="card h-fit space-y-4 p-6" novalidate data-confirm="{{ t('cash.confirm') }}">

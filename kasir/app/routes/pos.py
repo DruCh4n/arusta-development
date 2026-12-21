@@ -105,7 +105,21 @@ def _shift_page(ctx: Ctx, s, errors=None, values=None, status_code=200):
     return render(ctx, "pos/shift.html", status_code=status_code, shift=s, summary=sm, sales=sales, branch=branch,
                   can_close=can_close, errors=errors or {}, values=values or {}, methods=shifts.METHODS,
                   cash_rows=shifts.cash_moves(ctx.db, s.id), can_cash=shifts.can_move_cash(ctx.actor, s),
-                  cash_limit=ctx.db.get(Company, s.company_id).cash_out_limit)
+                  cash_limit=ctx.db.get(Company, s.company_id).cash_out_limit, drawer_rows=shifts.drawer_opens(ctx.db, s.id))
+
+
+@router.post("/pos/drawer")
+async def drawer_log(request: Request, ctx: Ctx = Depends(user_ctx)):
+    """The cashier opened the cash drawer without a sale ("Buka laci"): keep it in the activity log."""
+    try:
+        payload = await request.json()
+        shift_id = uuid.UUID(str(payload["shift_id"]))
+        times = payload.get("times") or []
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return JSONResponse({"ok": False}, status_code=422)
+    n = shifts.log_drawer(ctx.db, ctx.actor, shift_id, times)
+    ctx.db.commit()
+    return JSONResponse({"ok": True, "logged": n})
 
 
 @router.post("/shifts/{shift_id}/cash")
