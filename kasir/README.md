@@ -26,6 +26,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 10 · Demo data (`seed-demo`), phone link + `/connect` QR, guides, database setup / backup / restore workflows | ✅ |
 | Next #1 · Variants: one model in many colours/sizes, stock per variant, picker on the till | ✅ |
 | Next #2 · Lab tracking (lab, dates, cost, late alerts) and real profit per order | ✅ |
+| Next #3 · Remake / warranty jobs without a new sale, with a reason | ✅ |
 
 ## How it is put together
 
@@ -99,6 +100,11 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   back, past the lab's date: a board filter, a chip and a dashboard tile. Profit per order (owners/managers only)
   = sale without tax − lab cost − frame/lens cost at the average purchase price from receives; it says "unknown"
   instead of guessing when a purchase price or the lab cost is missing.
+- **Remakes / warranty (migration 0011).** On an order that is ready or picked up, owners and managers create a
+  remake or warranty job with a reason and the items it uses again. No new sale: the customer pays nothing, but the
+  items still come off stock (movement kind `remake`) and their average purchase cost plus the job's own lab cost
+  count against the original order's profit. Each job has its own page (`/remakes/{id}`): open → ready → handed
+  over, and its own lab dates. The orders board has a "Remake" filter and chip for orders with a job not handed over.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

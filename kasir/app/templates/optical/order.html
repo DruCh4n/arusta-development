@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import page_header, err, cls, aria with context %}
-{% from "optical/_bits.html" import status_chip, rx_table with context %}
+{% from "optical/_bits.html" import status_chip, remake_chip, rx_table, lab_section with context %}
 {% set o = v.order %}{% set sale = v.sale %}
 {% set open = o.status in ("ordered", "in_progress", "ready") %}
 {% block title %}{{ sale.receipt_no }}{% endblock %}
@@ -84,56 +84,68 @@
     </section>
     {% endif %}
 
-    {# Lab: which lab, when it went, when the lab promised it, when it came back, what it cost #}
-    {% set lv = values if values.get("lab_id") is not none else {} %}
-    <section id="lab" class="card p-6">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="flex items-center gap-2 font-semibold text-slate-900">{{ icon("beaker", "h-5 w-5 text-brand-600") }}{{ t("opt.lab") }}</h2>
-        {% if v.lab_late %}<span class="chip-rose">{{ t("ost.lab_late") }}</span>
-        {% elif o.lab_sent_on and not o.lab_received_on %}<span class="chip-violet">{{ t("ost.at_lab") }}</span>
-        {% elif o.lab_received_on %}<span class="chip-emerald">{{ t("opt.lab_back") }}</span>{% endif %}
-      </div>
-      {% if not labs %}
-        <p class="text-sm text-slate-600">{{ t("opt.no_labs") }}{% if actor.has("owner", "manager") %} <a href="/labs" class="font-medium text-brand-700 hover:underline">{{ t("opt.add_lab") }} →</a>{% endif %}</p>
-      {% elif actor.is_admin %}
-        <dl class="grid gap-2 text-sm sm:grid-cols-2">
-          <div><dt class="text-slate-500">{{ t("opt.lab_name") }}</dt><dd>{{ v.lab.name if v.lab else "—" }}</dd></div>
-          <div><dt class="text-slate-500">{{ t("opt.lab_sent") }}</dt><dd>{{ o.lab_sent_on.strftime("%d-%m-%Y") if o.lab_sent_on else "—" }}</dd></div>
-        </dl>
-      {% else %}
-      <form method="post" action="/orders/{{ o.id }}/lab" class="space-y-4" novalidate>
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        {% set cur = lv.get("lab_id", o.lab_id|string if o.lab_id else "") %}
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div><label class="label" for="lab_id">{{ t("opt.lab_name") }}</label>
-            <select class="{{ cls(errors, 'lab_id') }}" id="lab_id" name="lab_id"{{ aria(errors, 'lab_id') }}>
-              <option value="">—</option>
-              {% for lab in labs %}{% if lab.active or lab.id == o.lab_id %}<option value="{{ lab.id }}" {{ "selected" if cur == lab.id|string }}>{{ lab.name }}</option>{% endif %}{% endfor %}
-            </select>{{ err(errors, 'lab_id') }}</div>
-          {% if actor.has("owner", "manager") %}
-          <div><label class="label" for="lab_cost_display">{{ t("opt.lab_cost") }}</label>
-            <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
-              {% set c = lv.get("lab_cost", o.lab_cost) %}
-              <input class="{{ cls(errors, 'lab_cost') }} pl-10 text-right tabular-nums" id="lab_cost_display" inputmode="numeric" autocomplete="off" data-rupiah="lab_cost"
-                     value="{{ c|dots if c not in (none, '') else '' }}"></div>
-            <input type="hidden" name="lab_cost" value="{{ c if c is not none else '' }}">{{ err(errors, 'lab_cost') }}</div>
-          {% endif %}
-        </div>
-        <div class="grid gap-4 sm:grid-cols-3">
-          {% for key, label in (("lab_sent_on", "opt.lab_sent"), ("lab_due_on", "opt.lab_due"), ("lab_received_on", "opt.lab_received")) %}
-          {% set d = lv.get(key) if lv else (o[key].isoformat() if o[key] else "") %}
-          <div><label class="label" for="{{ key }}">{{ t(label) }}</label>
-            <input type="date" class="{{ cls(errors, key) }}" id="{{ key }}" name="{{ key }}" value="{{ d or '' }}"
-                   {% if key != "lab_due_on" %}max="{{ today.isoformat() }}"{% endif %}{{ aria(errors, key) }}>{{ err(errors, key) }}</div>
-          {% endfor %}
-        </div>
-        <div><label class="label" for="lab_note">{{ t("opt.lab_note") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
-          <input class="{{ cls(errors, 'lab_note') }}" id="lab_note" name="lab_note" maxlength="300" value="{{ lv.get('lab_note', o.lab_note) or '' }}">{{ err(errors, 'lab_note') }}</div>
-        <p class="text-xs text-slate-500">{{ t("opt.lab_help") }}</p>
-        <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("opt.lab_save") }}</button></div>
-      </form>
+    {{ lab_section("/orders/" ~ o.id ~ "/lab", o, v.lab, v.lab_late, labs, values, errors, today) }}
+
+    {# Remakes / warranty: a new job on this order, no new sale #}
+    {% if v.remakes or can_remake %}
+    <section id="remakes" class="card p-6">
+      <h2 class="mb-1 flex items-center gap-2 font-semibold text-slate-900">{{ icon("arrow-path", "h-5 w-5 text-brand-600") }}{{ t("remake.title") }}</h2>
+      <p class="mb-4 text-sm text-slate-500">{{ t("remake.help") }}</p>
+      {% if v.remakes %}
+      <ul class="mb-4 divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
+        {% for row in v.remakes %}{% set r = row.remake %}
+        <li><a href="/remakes/{{ r.id }}" class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50">
+          <span class="min-w-0"><span class="font-medium text-slate-900">#{{ loop.index }} · {{ r.reason }}</span>
+            <span class="block text-xs text-slate-500">{{ r.created_at|wib }} · {{ row.created_by }}{% if row.lines %} · {% for ln in row.lines %}{{ ln.name }} ×{{ ln.quantity|qty }}{{ ", " if not loop.last }}{% endfor %}{% endif %}</span></span>
+          <span class="flex flex-wrap gap-1">{{ remake_chip(r, row.lab_late) }}</span></a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if can_remake %}
+      {% set rv = values if values.get("remake_new_id") else {} %}
+      <details {{ "open" if rv }} class="rounded-xl bg-slate-50 p-4">
+        <summary class="cursor-pointer text-sm font-semibold text-brand-700">{{ t("remake.new") }}</summary>
+        <form method="post" action="/orders/{{ o.id }}/remakes" class="mt-4 space-y-4" novalidate data-confirm="{{ t('remake.confirm') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="remake_new_id" value="{{ remake_id }}">
+          <fieldset><legend class="label">{{ t("remake.kind") }}</legend>
+            <div class="grid gap-2 sm:grid-cols-2">
+              {% for k in ("remake", "warranty") %}
+              <label class="flex min-h-[44px] items-start gap-2 rounded-xl bg-white p-3 ring-1 ring-slate-200 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-300">
+                <input type="radio" name="kind" value="{{ k }}" class="mt-0.5 text-brand-600 focus:ring-brand-500" {{ "checked" if rv.get("kind", "remake") == k }}>
+                <span class="text-sm"><span class="font-medium">{{ t("remake.kind." ~ k) }}</span><span class="block text-xs text-slate-500">{{ t("remake.kind_help." ~ k) }}</span></span></label>
+              {% endfor %}
+            </div>{{ err(errors, 'kind') }}</fieldset>
+          <div><label class="label" for="remake_reason">{{ t("remake.reason") }}</label>
+            <input class="{{ cls(errors, 'remake_reason') }}" id="remake_reason" name="remake_reason" maxlength="300" required
+                   placeholder="{{ t('remake.reason_ph') }}" value="{{ rv.get('remake_reason') or '' }}"{{ aria(errors, 'remake_reason') }}>{{ err(errors, 'remake_reason') }}</div>
+          <fieldset><legend class="label">{{ t("remake.items") }}</legend>
+            <p class="mb-2 text-xs text-slate-500">{{ t("remake.items_help") }}</p>
+            {% set pids = rv.get("product_ids") or [] %}{% set qtys = rv.get("quantities") or [] %}
+            {% if pids is string %}{% set pids = [pids] %}{% endif %}{% if qtys is string %}{% set qtys = [qtys] %}{% endif %}
+            <div class="space-y-2">
+              {% for i in range(3) %}
+              <div class="flex gap-2">
+                <select class="input min-w-0 flex-1" name="product_ids" aria-label="{{ t('product.name') }} {{ i + 1 }}">
+                  <option value="">—</option>
+                  <optgroup label="{{ t('remake.from_order') }}">
+                    {% for id, name, own in remake_items if own %}<option value="{{ id }}" {{ "selected" if pids[i] is defined and pids[i] == id }}>{{ name }}</option>{% endfor %}
+                  </optgroup>
+                  <optgroup label="{{ t('remake.other_items') }}">
+                    {% for id, name, own in remake_items if not own %}<option value="{{ id }}" {{ "selected" if pids[i] is defined and pids[i] == id }}>{{ name }}</option>{% endfor %}
+                  </optgroup>
+                </select>
+                <input class="input w-20 text-right tabular-nums" name="quantities" inputmode="decimal" autocomplete="off" value="{{ qtys[i] if qtys[i] is defined and qtys[i] else '1' }}" aria-label="{{ t('product.quantity') }} {{ i + 1 }}">
+              </div>
+              {% endfor %}
+            </div>{{ err(errors, 'lines') }}</fieldset>
+          <p class="text-xs text-slate-500">{{ t("remake.cost_note") }}</p>
+          <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("arrow-path") }}{{ t("remake.create") }}</button></div>
+        </form>
+      </details>
       {% endif %}
     </section>
+    {% endif %}
 
     {% if v.profit %}{% set pr = v.profit %}
     <section class="card p-6">
@@ -142,6 +154,7 @@
         <div class="flex justify-between"><dt>{{ t("opt.revenue") }}</dt><dd>{{ pr.revenue|rupiah }}</dd></div>
         <div class="flex justify-between text-slate-600"><dt>− {{ t("opt.lab_cost") }}</dt><dd>{{ pr.lab_cost|rupiah if pr.lab_cost is not none else t("opt.not_entered") }}</dd></div>
         <div class="flex justify-between text-slate-600"><dt>− {{ t("opt.goods_cost") }}</dt><dd>{{ pr.goods_cost|rupiah if pr.goods_cost is not none else t("opt.unknown") }}</dd></div>
+        {% if pr.remakes %}<div class="flex justify-between text-slate-600"><dt>− {{ t("remake.profit_row", n=pr.remakes) }}</dt><dd>{{ pr.remake_cost|rupiah if pr.remake_cost is not none else t("opt.unknown") }}</dd></div>{% endif %}
         <div class="flex justify-between border-t border-slate-100 pt-2 text-base font-bold {{ 'text-rose-700' if pr.profit is not none and pr.profit < 0 else 'text-emerald-700' }}">
           <dt>{{ t("opt.profit") }}</dt><dd>{{ pr.profit|rupiah if pr.profit is not none else "—" }}</dd></div>
       </dl>

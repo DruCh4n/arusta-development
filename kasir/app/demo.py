@@ -27,7 +27,7 @@ from .actor import Actor
 from .clock import WIB
 from .config import settings
 from .db import SessionLocal, set_company
-from .models import (AttendanceLog, Branch, Customer, OpticalOrder, Payment, Prescription, Sale, SaleLine, Schedule,
+from .models import (AttendanceLog, Branch, Customer, OpticalOrder, OpticalRemake, OpticalRemakeLine, Payment, Prescription, Sale, SaleLine, Schedule,
                      Shift, StockDocument, StockDocumentLine, StockMovement, User)
 from .services import branches, catalog, companies, optical, users
 
@@ -677,6 +677,36 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                     if at <= now:
                         a = rng.choices(acc, [5, 4, 1, 2])[0]
                         book.sale(b, sh, cashiers[b], at, [(a.id, Decimal(1))], rng.choice(["cash", "qris"]))
+        # A few remakes / warranty jobs: no new sale, but the lenses or frame come off stock again.
+        remakes, remake_lines = [], []
+        done = sorted((o for o in orders if o["status"] in ("ready", "picked_up") and o["lab_id"]), key=lambda o: o["ready_at"])
+        picks = done[-1:] + rng.sample(done[:-1], min(3, len(done) - 1)) if done else []
+        jobs = [("remake", "Lab salah gosok silinder lensa kiri", True), ("warranty", "Engsel frame patah", False),
+                ("remake", "Tinggi fitting kurang pas, lensa diganti", True), ("warranty", "Coating lensa mengelupas", True)]
+        for n, (o, (kind, reason, needs_lab)) in enumerate(zip(picks, jobs)):
+            at = min(o["ready_at"] + timedelta(days=rng.choice([1, 2, 3]), hours=1), now - timedelta(hours=2))
+            r = {"id": uuid.uuid4(), "company_id": cid, "order_id": o["id"], "branch_id": o["branch_id"], "kind": kind,
+                 "reason": reason, "status": "open" if n == 0 else "done", "lab_id": None, "lab_sent_on": None,
+                 "lab_due_on": None, "lab_received_on": None, "lab_cost": None, "lab_note": "", "created_at": at,
+                 "created_by": mgr, "updated_at": at, "ready_at": None, "done_at": None}
+            if needs_lab:
+                item, q = rng.choice(lenses), Decimal(2)
+                r["lab_id"], r["lab_sent_on"] = o["lab_id"], at.date()
+                r["lab_due_on"] = at.date() + timedelta(days=2)
+                r["lab_cost"] = 0 if n == 0 else rng.choice([45000, 60000])  # the first is the lab's own mistake: free
+                r["lab_note"] = "Gratis, kesalahan lab" if r["lab_cost"] == 0 else ""
+            else:
+                item, q = rng.choice(frames), Decimal(1)
+            if r["status"] == "done":
+                if r["lab_sent_on"]:
+                    r["lab_received_on"] = min(r["lab_due_on"], today)
+                r["ready_at"] = r["done_at"] = r["updated_at"] = min(at + timedelta(days=3), now - timedelta(hours=1))
+            remakes.append(r)
+            remake_lines.append({"id": uuid.uuid4(), "company_id": cid, "remake_id": r["id"], "product_id": item.id,
+                                 "name": item.name, "quantity": q})
+            for pid, used in book.use([(item.id, q)]).items():
+                book.move(at, o["branch_id"], pid, -used, "remake", "remake", r["id"], mgr, reason)
+                book.usage[(o["branch_id"], pid, at.date())] += used
         # Deliveries every 10 days, sized from what the next 10 days really used, plus some shelf stock.
         for b in brs:
             for di, d in enumerate(all_days):
@@ -703,6 +733,9 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
         book.write(db)
         if orders:
             db.execute(insert(OpticalOrder.__table__), orders)
+        if remakes:
+            db.execute(insert(OpticalRemake.__table__), remakes)
+            db.execute(insert(OpticalRemakeLine.__table__), remake_lines)
         _attendance(db, cid, rng, all_days, now, [(cashiers[kgd], kgd, "pagi"), (cashiers[bks], bks, "pagi"),
                                                   (ro, kgd, "pagi")], {kgd: mgr, bks: mgr})
         db.commit()

@@ -479,3 +479,36 @@ class Lab(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
+
+
+class OpticalRemake(Base):
+    """A remake or warranty job on a glasses order: no new sale, a reason, its own lab dates."""
+    __tablename__ = "optical_remakes"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str]
+    reason: Mapped[str]
+    status: Mapped[str] = mapped_column(default="open")
+    lab_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    lab_sent_on: Mapped[date | None]
+    lab_due_on: Mapped[date | None]
+    lab_received_on: Mapped[date | None]
+    lab_cost: Mapped[int | None] = mapped_column(BigInteger)
+    lab_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+    ready_at: Mapped[datetime | None]
+    done_at: Mapped[datetime | None]
+
+
+class OpticalRemakeLine(Base):
+    __tablename__ = "optical_remake_lines"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    remake_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str]
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))

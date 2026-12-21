@@ -12,15 +12,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..actor import Actor, Invalid, NotFound
 from ..clock import WIB
-from ..models import (Branch, Company, Customer, Lab, OpticalOrder, Prescription, Product, RecipeItem, Sale, StockDocument,
-                      StockDocumentLine, StockMovement, User)
-from . import audit, pos, shifts
+from ..models import (Branch, Company, Customer, Lab, OpticalOrder, OpticalRemake, OpticalRemakeLine, Prescription, Product,
+                      RecipeItem, Sale, StockDocument, StockDocumentLine, StockMovement, User)
+from . import audit, catalog, pos, shifts, stock
 from .common import flush_unique
 
 ROLES = shifts.SELLERS  # owner, manager, cashier
@@ -362,6 +362,7 @@ class BoardRow:
     balance: int
     overdue: bool
     lab_late: bool = False
+    remake: bool = False        # has a remake / warranty job that is not done yet
 
 
 def is_overdue(o: OpticalOrder, on: date | None = None) -> bool:
@@ -392,18 +393,24 @@ def _at_lab_sql():
     return OpticalOrder.status.in_(OPEN) & OpticalOrder.lab_sent_on.is_not(None) & OpticalOrder.lab_received_on.is_(None)
 
 
+def _remake_open_sql():
+    return exists().where(OpticalRemake.order_id == OpticalOrder.id, OpticalRemake.status != "done")
+
+
 def _counts(db: Session, scope: list) -> dict[str, int]:
-    """Orders per status, plus 'late', 'open', 'at_lab' and 'lab_late'. One query."""
+    """Orders per status, plus 'late', 'open', 'at_lab', 'lab_late' and 'remake'. One query."""
     late = (OpticalOrder.status.in_(("ordered", "in_progress")) & (OpticalOrder.promised_date < today()))
     counts = Counter({s: 0 for s in STATUSES})
-    counts["late"] = counts["at_lab"] = counts["lab_late"] = 0
-    for st, n, n_late, n_lab, n_lab_late in db.execute(
+    counts["late"] = counts["at_lab"] = counts["lab_late"] = counts["remake"] = 0
+    for st, n, n_late, n_lab, n_lab_late, n_remake in db.execute(
             select(OpticalOrder.status, func.count(), func.count().filter(late), func.count().filter(_at_lab_sql()),
-                   func.count().filter(_lab_late_sql())).where(*scope).group_by(OpticalOrder.status)):
+                   func.count().filter(_lab_late_sql()), func.count().filter(_remake_open_sql()))
+            .where(*scope).group_by(OpticalOrder.status)):
         counts[st] += n
         counts["late"] += n_late
         counts["at_lab"] += n_lab
         counts["lab_late"] += n_lab_late
+        counts["remake"] += n_remake
     counts["open"] = sum(counts[s] for s in OPEN)
     return dict(counts)
 
@@ -411,11 +418,12 @@ def _counts(db: Session, scope: list) -> dict[str, int]:
 def board(db: Session, actor: Actor, status: str = "open", branch_id: uuid.UUID | None = None,
           q: str = "") -> tuple[list[BoardRow], dict[str, int]]:
     """Orders for the board plus counts per status (for the chips). Two queries, whatever the size.
-    status: one of STATUSES, 'open' (not picked up / cancelled), 'late' or 'all'."""
+    status: one of STATUSES, 'open' (not picked up / cancelled), 'late', 'at_lab', 'lab_late', 'remake' or 'all'."""
     require(db, actor)
     scope = _scope(actor, branch_id)
     counts = _counts(db, scope)
-    stmt = (select(OpticalOrder, Sale.receipt_no, Customer.name, Customer.phone, Branch.code, Sale.total, Sale.balance)
+    stmt = (select(OpticalOrder, Sale.receipt_no, Customer.name, Customer.phone, Branch.code, Sale.total, Sale.balance,
+                   _remake_open_sql())
             .join(Sale, Sale.id == OpticalOrder.sale_id).join(Customer, Customer.id == OpticalOrder.customer_id)
             .join(Branch, Branch.id == OpticalOrder.branch_id).where(*scope))
     if status == "open":
@@ -426,6 +434,8 @@ def board(db: Session, actor: Actor, status: str = "open", branch_id: uuid.UUID 
         stmt = stmt.where(_at_lab_sql())
     elif status == "lab_late":
         stmt = stmt.where(_lab_late_sql())
+    elif status == "remake":
+        stmt = stmt.where(_remake_open_sql())
     elif status in STATUSES:
         stmt = stmt.where(OpticalOrder.status == status)
     q = (q or "").strip()[:60]
@@ -434,8 +444,8 @@ def board(db: Session, actor: Actor, status: str = "open", branch_id: uuid.UUID 
         stmt = stmt.where(or_(Customer.name.ilike(like), Sale.receipt_no.ilike(like), Customer.phone.like(like)))
     stmt = stmt.order_by(OpticalOrder.promised_date.asc().nulls_last(), OpticalOrder.created_at.desc()).limit(BOARD_LIMIT)
     t = today()
-    rows = [BoardRow(o, rno, cname, phone, bcode, total, bal, is_overdue(o, t), is_lab_late(o, t))
-            for o, rno, cname, phone, bcode, total, bal in db.execute(stmt).tuples()]
+    rows = [BoardRow(o, rno, cname, phone, bcode, total, bal, is_overdue(o, t), is_lab_late(o, t), rmk)
+            for o, rno, cname, phone, bcode, total, bal, rmk in db.execute(stmt).tuples()]
     return rows, counts
 
 
@@ -498,6 +508,7 @@ class OrderView:
     lab: Lab | None = None
     lab_late: bool = False
     profit: "Profit | None" = None   # owners and managers only
+    remakes: list = None             # RemakeRow, oldest first
 
 
 def view(db: Session, actor: Actor, order_id) -> OrderView:
@@ -521,7 +532,7 @@ def view(db: Session, actor: Actor, order_id) -> OrderView:
     lab = db.get(Lab, o.lab_id) if o.lab_id else None
     money = profit(db, o, sale) if actor.has(*MANAGE) else None
     return OrderView(o, sale, customer, rx, branch, company, creator.name if creator else "", lines, is_overdue(o), url,
-                     lab, is_lab_late(o), money)
+                     lab, is_lab_late(o), money, order_remakes(db, o.id))
 
 
 # ── Labs ─────────────────────────────────────────────────────────────────
@@ -580,11 +591,8 @@ def _day(v, key: str, errors: dict, future_ok: bool = False) -> date | None:
 LAB_FIELDS = ("lab_id", "lab_sent_on", "lab_due_on", "lab_received_on", "lab_cost", "lab_note")
 
 
-def update_lab_job(db: Session, actor: Actor, order_id, data: dict) -> OpticalOrder:
-    """Which lab, when it went, when the lab promised it, when it came back, and (owner/manager) what the lab charged.
-    Sending an order that is still 'ordered' moves it to 'in progress'."""
-    o = get_order(db, actor, order_id)
-    actor.require_employee()
+def _lab_values(db: Session, actor: Actor, job, data: dict) -> dict:
+    """Check a lab form for an order or a remake (job). Cashiers cannot see or change the cost."""
     errors: dict[str, str] = {}
     lab_id = None
     if data.get("lab_id"):
@@ -592,7 +600,7 @@ def update_lab_job(db: Session, actor: Actor, order_id, data: dict) -> OpticalOr
             lab = db.get(Lab, uuid.UUID(str(data["lab_id"])))
         except ValueError:
             lab = None
-        if lab is None or (not lab.active and lab.id != o.lab_id):
+        if lab is None or (not lab.active and lab.id != job.lab_id):
             errors["lab_id"] = "err.lab"
         else:
             lab_id = lab.id
@@ -610,7 +618,7 @@ def update_lab_job(db: Session, actor: Actor, order_id, data: dict) -> OpticalOr
     note = str(data.get("lab_note") or "").strip()
     if len(note) > 300:
         errors["lab_note"] = "err.too_long"
-    cost = o.lab_cost
+    cost = job.lab_cost
     if actor.has(*MANAGE) and "lab_cost" in data:
         raw = re.sub(r"[^\d]", "", str(data.get("lab_cost") or ""))
         cost = int(raw) if raw else None
@@ -618,9 +626,20 @@ def update_lab_job(db: Session, actor: Actor, order_id, data: dict) -> OpticalOr
             errors["lab_cost"] = "err.range"
     if errors:
         raise Invalid(errors)
+    return {"lab_id": lab_id, "lab_sent_on": sent, "lab_due_on": due, "lab_received_on": back, "lab_cost": cost,
+            "lab_note": note}
+
+
+def update_lab_job(db: Session, actor: Actor, order_id, data: dict) -> OpticalOrder:
+    """Which lab, when it went, when the lab promised it, when it came back, and (owner/manager) what the lab charged.
+    Sending an order that is still 'ordered' moves it to 'in progress'."""
+    o = get_order(db, actor, order_id)
+    actor.require_employee()
+    vals = _lab_values(db, actor, o, data)
     before = audit.snapshot(o, LAB_FIELDS)
-    o.lab_id, o.lab_sent_on, o.lab_due_on, o.lab_received_on, o.lab_cost, o.lab_note = lab_id, sent, due, back, cost, note
-    moved = sent is not None and o.status == "ordered"
+    for k, val in vals.items():
+        setattr(o, k, val)
+    moved = vals["lab_sent_on"] is not None and o.status == "ordered"
     if moved:
         o.status = "in_progress"
     db.flush()
@@ -653,6 +672,195 @@ def lab_stats(db: Session, actor: Actor) -> list[LabStats]:
     return [LabStats(lab, *stats.get(lab.id, (0, 0, 0, 0))) for lab in rows]
 
 
+# ── Remakes / warranty ───────────────────────────────────────────────────
+REMAKE_KINDS = ("remake", "warranty")
+REMAKE_FLOW = ("open", "ready", "done")
+REMAKE_FROM = ("ready", "picked_up")   # an order must be finished before it can be remade
+REMAKE_MAX_LINES = 10
+
+
+def get_remake(db: Session, actor: Actor, remake_id) -> OpticalRemake:
+    require(db, actor)
+    try:
+        r = db.get(OpticalRemake, uuid.UUID(str(remake_id)))
+    except ValueError:
+        r = None
+    if r is None or not actor.can_branch(r.branch_id):
+        raise NotFound()
+    return r
+
+
+def is_remake_lab_late(r: OpticalRemake, on: date | None = None) -> bool:
+    return (r.status != "done" and r.lab_sent_on is not None and r.lab_received_on is None and r.lab_due_on is not None
+            and r.lab_due_on < (on or today()))
+
+
+def _remake_lines(db: Session, raw) -> tuple[list[tuple[Product, Decimal]], dict]:
+    """[{product_id, quantity}] → [(product, qty)]. Empty rows are skipped; the same item twice is added up."""
+    errors: dict[str, str] = {}
+    want: dict[uuid.UUID, Decimal] = {}
+    for row in raw or []:
+        pid_raw, q_raw = str(row.get("product_id") or "").strip(), str(row.get("quantity") or "").strip()
+        if not pid_raw:
+            continue
+        try:
+            pid = uuid.UUID(pid_raw)
+            q = Decimal(q_raw.replace(",", ".") or "1")
+            if not q.is_finite() or q <= 0 or q > 99 or q != q.quantize(Decimal("0.001")):
+                raise InvalidOperation
+        except (ValueError, InvalidOperation):
+            errors["lines"] = "err.qty"
+            continue
+        want[pid] = want.get(pid, Decimal(0)) + q
+    if len(want) > REMAKE_MAX_LINES:
+        errors["lines"] = "err.remake_many"
+    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(list(want))))} if want else {}
+    out = []
+    for pid, q in want.items():
+        p = products.get(pid)
+        if p is None or not p.active:
+            errors["lines"] = "err.product"
+        elif catalog.is_model(db, pid):
+            errors["lines"] = "err.pick_variant"
+        elif q > 99:
+            errors["lines"] = "err.qty"
+        else:
+            out.append((p, q))
+    return out, errors
+
+
+def create_remake(db: Session, actor: Actor, order_id, data: dict) -> OpticalRemake:
+    """Owner/manager: a remake or warranty job on a ready / picked-up order, with a reason. No new sale: the customer
+    pays nothing. Whatever it uses still comes off stock (at the order's branch), and that cost plus any lab cost
+    counts against the original order's profit. data: {id (optional, from the form), kind, reason, lines}."""
+    actor.require(*MANAGE)
+    actor.require_employee()
+    o = get_order(db, actor, order_id)
+    rid = None
+    if data.get("id"):
+        try:
+            rid = uuid.UUID(str(data["id"]))
+        except ValueError:
+            raise Invalid({"id": "err.sale_id"}) from None
+        existing = db.get(OpticalRemake, rid)
+        if existing is not None:
+            return existing
+    errors: dict[str, str] = {}
+    if o.status not in REMAKE_FROM:
+        errors["kind"] = "err.remake_status"
+    kind = str(data.get("kind") or "")
+    if kind not in REMAKE_KINDS:
+        errors["kind"] = errors.get("kind", "err.remake_kind")
+    reason = " ".join(str(data.get("reason") or "").split())
+    if not 3 <= len(reason) <= 300:
+        errors["reason"] = "err.reason"
+    lines, line_errors = _remake_lines(db, data.get("lines"))
+    errors |= line_errors
+    if errors:
+        raise Invalid(errors)
+    r = OpticalRemake(company_id=o.company_id, order_id=o.id, branch_id=o.branch_id, kind=kind, reason=reason,
+                      created_by=actor.id)
+    if rid:
+        r.id = rid
+    db.add(r)
+    db.flush()
+    for p, q in lines:
+        db.add(OpticalRemakeLine(company_id=o.company_id, remake_id=r.id, product_id=p.id, name=p.name, quantity=q))
+    used = stock.usage(db, [(p.id, q) for p, q in lines])
+    stock.post(db, actor, o.company_id, o.branch_id, {k: -v for k, v in used.items()}, "remake", "remake", r.id, reason)
+    db.flush()
+    audit.record(db, actor, "remake", "optical_order", o.id,
+                 after={"remake_id": str(r.id), "kind": kind, "reason": reason,
+                        "items": [f"{p.name} ×{q.normalize()}" for p, q in lines]})
+    db.refresh(r)
+    return r
+
+
+def set_remake_status(db: Session, actor: Actor, remake_id, status: str) -> OpticalRemake:
+    r = get_remake(db, actor, remake_id)
+    actor.require_employee()
+    if status not in REMAKE_FLOW[1:] or r.status == "done" or REMAKE_FLOW.index(status) <= REMAKE_FLOW.index(r.status):
+        raise Invalid({"status": "err.status"})
+    before = r.status
+    r.status = status
+    if status == "ready" or r.ready_at is None:
+        r.ready_at = func.now()
+    if status == "done":
+        r.done_at = func.now()
+    db.flush()
+    audit.record(db, actor, "status", "optical_remake", r.id, before={"status": before}, after={"status": status})
+    db.refresh(r)
+    return r
+
+
+def update_remake_lab(db: Session, actor: Actor, remake_id, data: dict) -> OpticalRemake:
+    r = get_remake(db, actor, remake_id)
+    actor.require_employee()
+    if r.status == "done":
+        raise Invalid({"lab_id": "err.status"})
+    vals = _lab_values(db, actor, r, data)
+    before = audit.snapshot(r, LAB_FIELDS)
+    for k, val in vals.items():
+        setattr(r, k, val)
+    db.flush()
+    after = audit.snapshot(r, LAB_FIELDS)
+    if after != before:
+        audit.record(db, actor, "lab", "optical_remake", r.id, before=before, after=after)
+    db.refresh(r)
+    return r
+
+
+@dataclass
+class RemakeRow:
+    remake: OpticalRemake
+    lines: list[OpticalRemakeLine]
+    lab: Lab | None
+    lab_late: bool
+    created_by: str
+
+
+def order_remakes(db: Session, order_id: uuid.UUID) -> list[RemakeRow]:
+    """Every remake of one order, oldest first, with what it used. Two queries."""
+    rows = list(db.execute(select(OpticalRemake, Lab, User.name).outerjoin(Lab, Lab.id == OpticalRemake.lab_id)
+                           .join(User, User.id == OpticalRemake.created_by)
+                           .where(OpticalRemake.order_id == order_id).order_by(OpticalRemake.created_at)).tuples())
+    lines: dict[uuid.UUID, list[OpticalRemakeLine]] = defaultdict(list)
+    if rows:
+        for ln in db.scalars(select(OpticalRemakeLine).where(OpticalRemakeLine.remake_id.in_([r.id for r, _, _ in rows]))
+                             .order_by(OpticalRemakeLine.name)):
+            lines[ln.remake_id].append(ln)
+    t = today()
+    return [RemakeRow(r, lines.get(r.id, []), lab, is_remake_lab_late(r, t), who) for r, lab, who in rows]
+
+
+@dataclass
+class RemakeView:
+    row: RemakeRow
+    order: OpticalOrder
+    sale: Sale
+    customer: Customer
+    rx: Prescription | None
+    branch: Branch
+    number: int          # 1 for the first remake of this order, 2 for the second …
+
+
+def remake_view(db: Session, actor: Actor, remake_id) -> RemakeView:
+    r = get_remake(db, actor, remake_id)
+    o = db.get(OpticalOrder, r.order_id)
+    rows = order_remakes(db, o.id)
+    n, row = next((i + 1, x) for i, x in enumerate(rows) if x.remake.id == r.id)
+    return RemakeView(row, o, db.get(Sale, o.sale_id), db.get(Customer, o.customer_id),
+                      db.get(Prescription, o.prescription_id) if o.prescription_id else None, db.get(Branch, o.branch_id), n)
+
+
+def remake_items(db: Session, actor: Actor, o: OpticalOrder, sale: Sale) -> list[tuple[str, str, bool]]:
+    """What a remake can use: (id, name, from this order). The order's own items first, then everything else sold."""
+    own = {ln.product_id for ln in sale.lines}
+    items = pos.pos_items(db, actor, o.branch_id)
+    first = [(str(i.id), i.name, True) for i in items if i.id in own]
+    return first + [(str(i.id), i.name, False) for i in items if i.id not in own]
+
+
 # ── Profit per order ─────────────────────────────────────────────────────
 @dataclass
 class Profit:
@@ -661,6 +869,8 @@ class Profit:
     goods_cost: int | None       # None: some item has no purchase price on any receive
     missing: list[str]           # items without a purchase price
     profit: int | None
+    remake_cost: int | None = 0  # remakes / warranty jobs: what they used + their lab cost (None: something unknown)
+    remakes: int = 0
 
 
 def avg_costs(db: Session, product_ids) -> dict[uuid.UUID, Decimal]:
@@ -676,19 +886,37 @@ def avg_costs(db: Session, product_ids) -> dict[uuid.UUID, Decimal]:
         .group_by(StockDocumentLine.product_id)) if qty}
 
 
+def _net_out(db: Session, ref_type: str, ref_ids: list) -> dict[uuid.UUID, Decimal]:
+    """What left the shelf for these documents, per item (returns netted out). One query."""
+    if not ref_ids:
+        return {}
+    return {pid: -qty for pid, qty in db.execute(
+        select(StockMovement.product_id, func.sum(StockMovement.quantity))
+        .where(StockMovement.ref_type == ref_type, StockMovement.ref_id.in_(ref_ids))
+        .group_by(StockMovement.product_id)) if qty < 0}
+
+
 def profit(db: Session, o: OpticalOrder, sale: Sale) -> Profit:
-    """Revenue − lab cost − what the frame and lenses that left the shelf cost (average purchase price)."""
+    """Revenue − lab cost − what the frame and lenses that left the shelf cost (average purchase price)
+    − what remakes / warranty jobs on this order used and their lab cost."""
     revenue = 0 if sale.status == "void" else sale.total - sale.tax
-    used: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
-    for pid, qty in db.execute(select(StockMovement.product_id, func.sum(StockMovement.quantity))
-                               .where(StockMovement.ref_type == "sale", StockMovement.ref_id == sale.id)
-                               .group_by(StockMovement.product_id)):
-        if qty < 0:
-            used[pid] = -qty
-    costs = avg_costs(db, used.keys())
-    missing_ids = [pid for pid in used if pid not in costs]
+    used = _net_out(db, "sale", [sale.id])
+    remakes = list(db.scalars(select(OpticalRemake).where(OpticalRemake.order_id == o.id)))
+    redo = _net_out(db, "remake", [r.id for r in remakes])
+    costs = avg_costs(db, set(used) | set(redo))
+    missing_ids = [pid for pid in set(used) | set(redo) if pid not in costs]
     missing = sorted(db.scalars(select(Product.name).where(Product.id.in_(missing_ids)))) if missing_ids else []
-    goods = None if missing else int(sum((used[p] * costs[p] for p in used), Decimal(0)).quantize(Decimal(1)))
+
+    def value(items: dict[uuid.UUID, Decimal]) -> int | None:
+        if any(p not in costs for p in items):
+            return None
+        return int(sum((q * costs[p] for p, q in items.items()), Decimal(0)).quantize(Decimal(1)))
+
+    goods = value(used)
     lab = o.lab_cost if o.lab_cost is not None else (None if o.lab_id else 0)
-    money = revenue - lab - goods if goods is not None and lab is not None else None
-    return Profit(revenue, lab, goods, missing, money)
+    remake_goods = value(redo)
+    remake_labs = [r.lab_cost if r.lab_cost is not None else (None if r.lab_id else 0) for r in remakes]
+    remake_cost = None if remake_goods is None or None in remake_labs else remake_goods + sum(remake_labs)
+    parts = (lab, goods, remake_cost)
+    money = None if None in parts else revenue - sum(parts)
+    return Profit(revenue, lab, goods, missing, money, remake_cost, len(remakes))

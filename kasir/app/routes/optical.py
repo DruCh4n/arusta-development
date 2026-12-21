@@ -93,7 +93,7 @@ def order_board(status: str = "open", branch: str = "", q: str = "", ctx: Ctx = 
     optical.require(ctx.db, ctx.actor)
     mine = branches.visible(ctx.db, ctx.actor)
     chosen = next((b for b in mine if str(b.id) == branch), None)
-    if status not in (*optical.STATUSES, "open", "late", "at_lab", "lab_late", "all"):
+    if status not in (*optical.STATUSES, "open", "late", "at_lab", "lab_late", "remake", "all"):
         status = "open"
     rows, counts = optical.board(ctx.db, ctx.actor, status, chosen.id if chosen else None, q)
     return render(ctx, "optical/orders.html", rows=rows, counts=counts, status=status, branches=mine, branch=chosen, q=q,
@@ -151,9 +151,12 @@ async def order_create(request: Request, ctx: Ctx = Depends(user_ctx)):
 
 def _order_page(ctx: Ctx, order_id, errors: dict | None = None, values: dict | None = None, status_code: int = 200):
     v = optical.view(ctx.db, ctx.actor, order_id)
+    can_remake = (ctx.actor.has(*optical.MANAGE) and not ctx.actor.is_admin and v.order.status in optical.REMAKE_FROM)
+    items = optical.remake_items(ctx.db, ctx.actor, v.order, v.sale) if can_remake else []
     return render(ctx, "optical/order.html", status_code=status_code, v=v, errors=errors or {}, values=values or {},
                   shift=shifts.current(ctx.db, ctx.actor), methods=pos.METHODS, fmt=optical.fmt_power,
-                  flow=optical.FLOW, labs=optical.labs(ctx.db, ctx.actor), today=optical.today())
+                  flow=optical.FLOW, labs=optical.labs(ctx.db, ctx.actor), today=optical.today(),
+                  can_remake=can_remake, remake_items=items, remake_id=(values or {}).get("remake_new_id") or str(uuid.uuid4()))
 
 
 @router.get("/orders/{order_id}")
@@ -183,6 +186,58 @@ async def order_lab(order_id: uuid.UUID, request: Request, ctx: Ctx = Depends(us
         return _order_page(ctx, order_id, e.errors, values=f, status_code=422)
     ctx.db.commit()
     return redirect(ctx, f"/orders/{order_id}#lab", ctx.t("opt.lab_saved"))
+
+
+# ── Remakes / warranty ────────────────────────────────────────────────────
+@router.post("/orders/{order_id}/remakes")
+async def remake_create(order_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    lines = [{"product_id": p, "quantity": q} for p, q in zip(_list(f.get("product_ids")), _list(f.get("quantities")))]
+    data = {"id": f.get("remake_new_id"), "kind": f.get("kind"), "reason": f.get("remake_reason"), "lines": lines}
+    try:
+        r = optical.create_remake(ctx.db, ctx.actor, order_id, data)
+    except Invalid as e:
+        ctx.db.rollback()
+        errors = {("remake_reason" if k == "reason" else k): val for k, val in e.errors.items()}
+        return _order_page(ctx, order_id, errors, values=f, status_code=422)
+    ctx.db.commit()
+    return redirect(ctx, f"/remakes/{r.id}", ctx.t("remake.saved"))
+
+
+def _remake_page(ctx: Ctx, remake_id, errors: dict | None = None, values: dict | None = None, status_code: int = 200):
+    v = optical.remake_view(ctx.db, ctx.actor, remake_id)
+    return render(ctx, "optical/remake.html", status_code=status_code, v=v, r=v.row.remake, errors=errors or {},
+                  values=values or {}, labs=optical.labs(ctx.db, ctx.actor), today=optical.today(),
+                  flow=optical.REMAKE_FLOW, fmt=optical.fmt_power)
+
+
+@router.get("/remakes/{remake_id}")
+def remake_detail(remake_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    return _remake_page(ctx, remake_id)
+
+
+@router.post("/remakes/{remake_id}/status")
+async def remake_status(remake_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        r = optical.set_remake_status(ctx.db, ctx.actor, remake_id, str(f.get("status") or ""))
+    except Invalid as e:
+        ctx.db.rollback()
+        return _remake_page(ctx, remake_id, e.errors, status_code=422)
+    ctx.db.commit()
+    return redirect(ctx, f"/remakes/{remake_id}", ctx.t("opt.status_saved", status=ctx.t("rst." + r.status)))
+
+
+@router.post("/remakes/{remake_id}/lab")
+async def remake_lab(remake_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        optical.update_remake_lab(ctx.db, ctx.actor, remake_id, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        return _remake_page(ctx, remake_id, e.errors, values=f, status_code=422)
+    ctx.db.commit()
+    return redirect(ctx, f"/remakes/{remake_id}#lab", ctx.t("opt.lab_saved"))
 
 
 # ── Labs ──────────────────────────────────────────────────────────────────

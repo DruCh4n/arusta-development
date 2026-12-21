@@ -1,4 +1,5 @@
 {# Optical helpers: status chip and the prescription table. #}
+{% from "macros.html" import err, cls, aria with context %}
 {% macro status_chip(status, overdue=False) -%}
 {%- set c = {"ordered": "chip-slate", "in_progress": "chip-sky", "ready": "chip-emerald", "picked_up": "chip-violet", "cancelled": "chip-rose"} -%}
 <span class="{{ c.get(status, 'chip-slate') }}">{{ t("ost." ~ status) }}</span>{% if overdue %} <span class="chip-amber">{{ icon("clock", "h-3.5 w-3.5") }}{{ t("ost.late") }}</span>{% endif %}
@@ -23,3 +24,63 @@
   <span class="ml-3 text-slate-500">{{ t("opt.src." ~ rx.source) }}{% if rx.examiner %} · {{ rx.examiner }}{% endif %}</span></p>
 {% if rx.notes %}<p class="mt-1 text-sm text-slate-600">{{ rx.notes }}</p>{% endif %}
 {% endmacro %}
+
+{# Lab form for an order or a remake (job): which lab, sent / promised / back, what it cost (owners and managers). #}
+{% macro lab_section(action, job, lab, lab_late, labs, values, errors, today, closed=False, help='opt.lab_help') %}
+    {% set lv = values if values.get("lab_id") is not none else {} %}
+    <section id="lab" class="card p-6">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="flex items-center gap-2 font-semibold text-slate-900">{{ icon("beaker", "h-5 w-5 text-brand-600") }}{{ t("opt.lab") }}</h2>
+        {% if lab_late %}<span class="chip-rose">{{ t("ost.lab_late") }}</span>
+        {% elif job.lab_sent_on and not job.lab_received_on %}<span class="chip-violet">{{ t("ost.at_lab") }}</span>
+        {% elif job.lab_received_on %}<span class="chip-emerald">{{ t("opt.lab_back") }}</span>{% endif %}
+      </div>
+      {% if not labs %}
+        <p class="text-sm text-slate-600">{{ t("opt.no_labs") }}{% if actor.has("owner", "manager") %} <a href="/labs" class="font-medium text-brand-700 hover:underline">{{ t("opt.add_lab") }} →</a>{% endif %}</p>
+      {% elif actor.is_admin or closed %}
+        <dl class="grid gap-2 text-sm sm:grid-cols-2">
+          <div><dt class="text-slate-500">{{ t("opt.lab_name") }}</dt><dd>{{ lab.name if lab else "—" }}</dd></div>
+          <div><dt class="text-slate-500">{{ t("opt.lab_sent") }}</dt><dd>{{ job.lab_sent_on.strftime("%d-%m-%Y") if job.lab_sent_on else "—" }}</dd></div>
+        </dl>
+      {% else %}
+      <form method="post" action="{{ action }}" class="space-y-4" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% set cur = lv.get("lab_id", job.lab_id|string if job.lab_id else "") %}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div><label class="label" for="lab_id">{{ t("opt.lab_name") }}</label>
+            <select class="{{ cls(errors, 'lab_id') }}" id="lab_id" name="lab_id"{{ aria(errors, 'lab_id') }}>
+              <option value="">—</option>
+              {% for l in labs %}{% if l.active or l.id == job.lab_id %}<option value="{{ l.id }}" {{ "selected" if cur == l.id|string }}>{{ l.name }}</option>{% endif %}{% endfor %}
+            </select>{{ err(errors, 'lab_id') }}</div>
+          {% if actor.has("owner", "manager") %}
+          <div><label class="label" for="lab_cost_display">{{ t("opt.lab_cost") }}</label>
+            <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+              {% set c = lv.get("lab_cost", job.lab_cost) %}
+              <input class="{{ cls(errors, 'lab_cost') }} pl-10 text-right tabular-nums" id="lab_cost_display" inputmode="numeric" autocomplete="off" data-rupiah="lab_cost"
+                     value="{{ c|dots if c not in (none, '') else '' }}"></div>
+            <input type="hidden" name="lab_cost" value="{{ c if c is not none else '' }}">{{ err(errors, 'lab_cost') }}</div>
+          {% endif %}
+        </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          {% for key, label in (("lab_sent_on", "opt.lab_sent"), ("lab_due_on", "opt.lab_due"), ("lab_received_on", "opt.lab_received")) %}
+          {% set d = lv.get(key) if lv else (job[key].isoformat() if job[key] else "") %}
+          <div><label class="label" for="{{ key }}">{{ t(label) }}</label>
+            <input type="date" class="{{ cls(errors, key) }}" id="{{ key }}" name="{{ key }}" value="{{ d or '' }}"
+                   {% if key != "lab_due_on" %}max="{{ today.isoformat() }}"{% endif %}{{ aria(errors, key) }}>{{ err(errors, key) }}</div>
+          {% endfor %}
+        </div>
+        <div><label class="label" for="lab_note">{{ t("opt.lab_note") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+          <input class="{{ cls(errors, 'lab_note') }}" id="lab_note" name="lab_note" maxlength="300" value="{{ lv.get('lab_note', job.lab_note) or '' }}">{{ err(errors, 'lab_note') }}</div>
+        <p class="text-xs text-slate-500">{{ t(help) }}</p>
+        <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("opt.lab_save") }}</button></div>
+      </form>
+      {% endif %}
+    </section>
+
+{% endmacro %}
+
+{% macro remake_chip(r, late=False) -%}
+<span class="{{ 'chip-amber' if r.kind == 'warranty' else 'chip-violet' }}">{{ t("remake.kind." ~ r.kind) }}</span>
+<span class="{{ {'open': 'chip-sky', 'ready': 'chip-emerald', 'done': 'chip-slate'}[r.status] }}">{{ t("rst." ~ r.status) }}</span>
+{%- if late %} <span class="chip-rose">{{ t("ost.lab_late") }}</span>{% endif %}
+{%- endmacro %}

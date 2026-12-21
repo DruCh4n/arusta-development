@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header %}
+{% from "optical/_bits.html" import remake_chip, rx_table, lab_section with context %}
+{% set o = v.order %}{% set row = v.row %}
+{% set title = t("remake.kind." ~ r.kind) ~ " #" ~ v.number ~ " · " ~ v.sale.receipt_no %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% call page_header(title, r.created_at|wib ~ " · " ~ v.branch.name ~ " · " ~ row.created_by) %}
+  <a href="/orders/{{ o.id }}#remakes" class="btn-secondary">{{ t("remake.back") }}</a>
+{% endcall %}
+
+<section class="card mb-6 p-5">
+  <div class="flex flex-wrap items-center gap-2">{{ remake_chip(r, row.lab_late) }}</div>
+  <p class="mt-3 text-base text-slate-900"><span class="text-slate-500">{{ t("remake.reason") }}:</span> “{{ r.reason }}”</p>
+  <ol class="mt-4 grid grid-cols-3 gap-2 text-center text-xs font-medium">
+    {% for s in flow %}
+      <li class="rounded-lg px-1 py-2 {{ 'bg-brand-600 text-white' if flow.index(s) <= flow.index(r.status) else 'bg-slate-100 text-slate-500' }}">{{ t("rst." ~ s) }}</li>
+    {% endfor %}
+  </ol>
+  {% if errors.get("status") %}<p class="field-error mt-3">{{ t(errors.status) }}</p>{% endif %}
+  {% if r.status != "done" and not actor.is_admin %}
+  <form method="post" action="/remakes/{{ r.id }}/status" class="mt-4 flex flex-wrap gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if r.status == "open" %}<button class="btn-primary" name="status" value="ready">{{ icon("check-badge") }}{{ t("remake.to_ready") }}</button>{% endif %}
+    <button class="{{ 'btn-primary' if r.status == 'ready' else 'btn-secondary' }}" name="status" value="done">{{ icon("shopping-bag") }}{{ t("remake.to_done") }}</button>
+  </form>
+  {% endif %}
+  <p class="mt-3 text-xs text-slate-500">{{ t("remake.free_note") }}</p>
+</section>
+
+<div class="grid gap-6 lg:grid-cols-3">
+  <div class="space-y-6 lg:col-span-2">
+    <section class="card p-6">
+      <p class="text-xs uppercase tracking-wide text-slate-500">{{ t("opt.customer") }}</p>
+      <a href="/customers/{{ v.customer.id }}" class="text-lg font-semibold text-slate-900 hover:text-brand-700">{{ v.customer.name }}</a>
+      <p class="mb-3 font-mono text-sm text-slate-500">{{ v.customer.phone }}</p>
+      {% if v.rx %}{{ rx_table(v.rx, fmt) }}{% else %}<p class="text-sm text-slate-500">{{ t("opt.no_rx_needed") }}</p>{% endif %}
+    </section>
+    <section class="card p-6">
+      <h2 class="mb-3 font-semibold text-slate-900">{{ t("remake.items") }}</h2>
+      {% if row.lines %}
+      <ul class="divide-y divide-slate-100 text-sm tabular-nums">
+        {% for ln in row.lines %}<li class="flex justify-between gap-3 py-2"><span class="font-medium">{{ ln.name }}</span><span>×{{ ln.quantity|qty }}</span></li>{% endfor %}
+      </ul>
+      <p class="mt-3 text-xs text-slate-500">{{ t("remake.stock_note") }}</p>
+      {% else %}<p class="text-sm text-slate-500">{{ t("remake.no_items") }}</p>{% endif %}
+    </section>
+    {{ lab_section("/remakes/" ~ r.id ~ "/lab", r, row.lab, row.lab_late, labs, values, errors, today, closed=(r.status == "done"), help="remake.lab_help") }}
+  </div>
+  <div class="space-y-6">
+    <section class="card p-6 text-sm">
+      <h2 class="mb-2 font-semibold text-slate-900">{{ t("remake.original") }}</h2>
+      <a href="/orders/{{ o.id }}" class="font-mono font-semibold text-brand-700 hover:underline">{{ v.sale.receipt_no }}</a>
+      <p class="text-slate-500">{{ o.created_at|wib }} · {{ t("ost." ~ o.status) }}</p>
+      <ul class="mt-2 text-slate-700">{% for l in v.sale.lines %}<li>{{ l.name }} ×{{ l.quantity|qty }}</li>{% endfor %}</ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

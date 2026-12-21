@@ -86,6 +86,12 @@ def test_optik_has_every_status(seeded):
         done = s.scalar(text("select id from optical_orders where status = 'picked_up' and lab_cost is not null limit 1"))
         p = optical.view(s, owner, done).profit
         assert p.profit is not None and 0 < p.profit < p.revenue
+        # remakes / warranty: one still open, their stock came off, no sale behind them
+        assert s.scalar(text("select count(*) from optical_remakes")) >= 2
+        assert s.scalar(text("select count(*) from optical_remakes where status = 'open'")) == 1
+        assert s.scalar(text("""select count(*) from optical_remakes r where not exists (select 1 from stock_movements m
+                                where m.ref_type = 'remake' and m.ref_id = r.id)""")) == 0
+        assert optical.board(s, owner, "remake")[1]["remake"] == 1
 
 
 def test_demo_companies_are_isolated(seeded):
