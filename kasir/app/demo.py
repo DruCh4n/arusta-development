@@ -29,7 +29,7 @@ from .config import settings
 from .db import SessionLocal, set_company
 from .models import (AttendanceLog, Branch, Customer, OpticalOrder, Payment, Prescription, Sale, SaleLine, Schedule,
                      Shift, StockDocument, StockDocumentLine, StockMovement, User)
-from .services import branches, catalog, companies, users
+from .services import branches, catalog, companies, optical, users
 
 PASSWORD = "demo12345"
 PIN = "123456"
@@ -568,6 +568,9 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
         cashiers = {kgd: _user(db, owner, "Rina Anggraini", "cashier", [kgd], username="kasir1"),
                     bks: _user(db, owner, "Tono Wibowo", "cashier", [bks], username="kasir2")}
         ro = _user(db, owner, "Sinta (RO)", "staff", [kgd], username="ro1")
+        lab_ids = [optical.save_lab(db, owner, None, {"name": n, "phone": ph, "notes": nt}).id
+                   for n, ph, nt in (("Lab Optima Jaya", "0215550101", "Lensa stok & progresif, ambil tiap sore"),
+                                     ("Lab Visi Presisi", "0215550202", "Lensa khusus / silinder tinggi"))]
         db.commit()
 
         now = datetime.now(WIB)
@@ -633,7 +636,9 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                          "prescription_id": latest_rx.get(c["id"]), "sale_id": s["id"], "promised_date": promised,
                          "notes": rng.choice(["", "", "Lensa anti radiasi", "Tinggi fitting 18 mm", "Minta frame dikencangkan"]),
                          "created_at": at, "created_by": cashiers[b], "updated_at": at, "ready_at": None,
-                         "picked_up_at": None, "cancelled_at": None, "cancel_reason": None, "status": "ordered"}
+                         "picked_up_at": None, "cancelled_at": None, "cancel_reason": None, "status": "ordered",
+                         "lab_id": None, "lab_sent_on": None, "lab_due_on": None, "lab_received_on": None, "lab_cost": None,
+                         "lab_note": ""}
                     r = rng.random()
                     if age > 6 and r < 0.06 or age <= 6 and r < 0.03:
                         o["status"], o["cancelled_at"] = "cancelled", at + timedelta(days=1, hours=1)
@@ -655,6 +660,16 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                                 o["status"], o["picked_up_at"], o["updated_at"] = "picked_up", pick_at, pick_at
                         elif _at(d, 0) + timedelta(days=1) <= now and rng.random() < 0.6:
                             o["status"], o["updated_at"] = "in_progress", at + timedelta(hours=20)
+                    # Most lenses go to an outside lab the day after the order.
+                    sent = d + timedelta(days=1)
+                    if o["status"] in ("in_progress", "ready", "picked_up") and sent <= today and rng.random() < 0.85:
+                        o["lab_id"] = rng.choices(lab_ids, [3, 1])[0]
+                        o["lab_sent_on"] = sent
+                        o["lab_due_on"] = max(sent, min(promised - timedelta(days=1), sent + timedelta(days=rng.choice([1, 2, 3]))))
+                        if o["status"] != "in_progress":
+                            o["lab_received_on"] = min(max(sent, o["ready_at"].date() - timedelta(days=rng.choice([0, 0, 1]))), today)
+                        if o["status"] != "in_progress" or rng.random() < 0.6:
+                            o["lab_cost"] = rng.choice([45000, 60000, 75000, 90000, 120000, 150000])
                     orders.append(o)
                 # walk-in sales of accessories
                 for _ in range(rng.choice([0, 1, 1, 2])):
@@ -670,13 +685,19 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                     for it in frames + lenses + acc:
                         need = sum(book.usage[(b, it.id, d + timedelta(days=k))] for k in range(10))
                         lines[it.id] = (need * Decimal("1.2")).to_integral_value(rounding=ROUND_CEILING) + rng.randint(2, 5)
-                    book.doc("receive", b, _at(d, 9, 15), mgr, lines, supplier="PT Lensa Optima")
+                    costs = {it.id: it.price * pct // 100 for group, pct in ((frames, 40), (lenses, 30), (acc, 45)) for it in group}
+                    book.doc("receive", b, _at(d, 9, 15), mgr, lines, supplier="PT Lensa Optima", unit_costs=costs)
         # Make sure the board shows every status, including a late one.
         if orders:
             open_orders = [o for o in orders if o["status"] in ("ordered", "in_progress")]
             if open_orders:
                 o = min(open_orders, key=lambda o: o["created_at"])
                 o["promised_date"] = min(o["promised_date"], today - timedelta(days=1))
+            # ... and one order the lab is late with.
+            at_lab = [o for o in orders if o["status"] == "in_progress" and o["lab_sent_on"] and o["lab_sent_on"] <= today - timedelta(days=2)]
+            if at_lab:
+                o = at_lab[0]
+                o["lab_due_on"] = max(o["lab_sent_on"], today - timedelta(days=1))
         for sh in book.rows["shifts"]:
             book.close(sh)
         book.write(db)

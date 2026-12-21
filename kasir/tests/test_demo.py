@@ -8,6 +8,8 @@ from sqlalchemy import text
 from app import demo
 from app.config import settings
 from tests.conftest import login_email, login_pin
+from app.services import optical
+from tests.test_auth import _owner_actor
 from tests.test_pos import _s
 
 
@@ -75,6 +77,15 @@ def test_optik_has_every_status(seeded):
                                 where o.status = 'cancelled' and s.status <> 'void'""")) == 0
         assert s.scalar(text("select count(*) from stock_balances where quantity < 0")) == 0
         assert s.scalar(text("select count(*) from sales where balance > 0")) > 0
+        # labs: jobs sent and back, some at the lab now, one late; purchase prices make profit known
+        assert s.scalar(text("select count(*) from labs")) == 2
+        assert s.scalar(text("select count(*) from optical_orders where lab_received_on is not null")) > 0
+        owner = _owner_actor(made["optik"])
+        counts = optical.status_counts(s, owner)
+        assert counts["at_lab"] >= 1 and counts["lab_late"] >= 1
+        done = s.scalar(text("select id from optical_orders where status = 'picked_up' and lab_cost is not null limit 1"))
+        p = optical.view(s, owner, done).profit
+        assert p.profit is not None and 0 < p.profit < p.revenue
 
 
 def test_demo_companies_are_isolated(seeded):

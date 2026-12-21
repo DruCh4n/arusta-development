@@ -18,8 +18,10 @@ from sqlalchemy.orm import Session
 
 from ..actor import Actor, Invalid, NotFound
 from ..clock import WIB
-from ..models import Branch, Company, Customer, OpticalOrder, Prescription, Product, RecipeItem, Sale, User
+from ..models import (Branch, Company, Customer, Lab, OpticalOrder, Prescription, Product, RecipeItem, Sale, StockDocument,
+                      StockDocumentLine, StockMovement, User)
 from . import audit, pos, shifts
+from .common import flush_unique
 
 ROLES = shifts.SELLERS  # owner, manager, cashier
 STATUSES = ("ordered", "in_progress", "ready", "picked_up", "cancelled")
@@ -27,6 +29,7 @@ OPEN = ("ordered", "in_progress", "ready")
 FLOW = ("ordered", "in_progress", "ready", "picked_up")
 PHONE_RE = re.compile(r"^\+?[0-9]{8,15}$")
 BOARD_LIMIT = 300
+MANAGE = ("owner", "manager")  # labs, lab cost and profit
 
 
 def enabled(db: Session, actor: Actor) -> bool:
@@ -358,10 +361,17 @@ class BoardRow:
     total: int
     balance: int
     overdue: bool
+    lab_late: bool = False
 
 
 def is_overdue(o: OpticalOrder, on: date | None = None) -> bool:
     return o.status in ("ordered", "in_progress") and o.promised_date is not None and o.promised_date < (on or today())
+
+
+def is_lab_late(o: OpticalOrder, on: date | None = None) -> bool:
+    """Sent to the lab, not back yet, and the lab's promised date has passed."""
+    return (o.status in OPEN and o.lab_sent_on is not None and o.lab_received_on is None and o.lab_due_on is not None
+            and o.lab_due_on < (on or today()))
 
 
 def _scope(actor: Actor, branch_id: uuid.UUID | None) -> list:
@@ -373,15 +383,27 @@ def _scope(actor: Actor, branch_id: uuid.UUID | None) -> list:
     return scope
 
 
+def _lab_late_sql():
+    return (OpticalOrder.status.in_(OPEN) & OpticalOrder.lab_sent_on.is_not(None) & OpticalOrder.lab_received_on.is_(None)
+            & (OpticalOrder.lab_due_on < today()))
+
+
+def _at_lab_sql():
+    return OpticalOrder.status.in_(OPEN) & OpticalOrder.lab_sent_on.is_not(None) & OpticalOrder.lab_received_on.is_(None)
+
+
 def _counts(db: Session, scope: list) -> dict[str, int]:
-    """Orders per status, plus 'late' and 'open'. One query."""
+    """Orders per status, plus 'late', 'open', 'at_lab' and 'lab_late'. One query."""
     late = (OpticalOrder.status.in_(("ordered", "in_progress")) & (OpticalOrder.promised_date < today()))
     counts = Counter({s: 0 for s in STATUSES})
-    counts["late"] = 0
-    for st, n, n_late in db.execute(select(OpticalOrder.status, func.count(), func.count().filter(late))
-                                    .where(*scope).group_by(OpticalOrder.status)):
+    counts["late"] = counts["at_lab"] = counts["lab_late"] = 0
+    for st, n, n_late, n_lab, n_lab_late in db.execute(
+            select(OpticalOrder.status, func.count(), func.count().filter(late), func.count().filter(_at_lab_sql()),
+                   func.count().filter(_lab_late_sql())).where(*scope).group_by(OpticalOrder.status)):
         counts[st] += n
         counts["late"] += n_late
+        counts["at_lab"] += n_lab
+        counts["lab_late"] += n_lab_late
     counts["open"] = sum(counts[s] for s in OPEN)
     return dict(counts)
 
@@ -400,6 +422,10 @@ def board(db: Session, actor: Actor, status: str = "open", branch_id: uuid.UUID 
         stmt = stmt.where(OpticalOrder.status.in_(OPEN))
     elif status == "late":
         stmt = stmt.where(OpticalOrder.status.in_(("ordered", "in_progress")), OpticalOrder.promised_date < today())
+    elif status == "at_lab":
+        stmt = stmt.where(_at_lab_sql())
+    elif status == "lab_late":
+        stmt = stmt.where(_lab_late_sql())
     elif status in STATUSES:
         stmt = stmt.where(OpticalOrder.status == status)
     q = (q or "").strip()[:60]
@@ -408,7 +434,7 @@ def board(db: Session, actor: Actor, status: str = "open", branch_id: uuid.UUID 
         stmt = stmt.where(or_(Customer.name.ilike(like), Sale.receipt_no.ilike(like), Customer.phone.like(like)))
     stmt = stmt.order_by(OpticalOrder.promised_date.asc().nulls_last(), OpticalOrder.created_at.desc()).limit(BOARD_LIMIT)
     t = today()
-    rows = [BoardRow(o, rno, cname, phone, bcode, total, bal, is_overdue(o, t))
+    rows = [BoardRow(o, rno, cname, phone, bcode, total, bal, is_overdue(o, t), is_lab_late(o, t))
             for o, rno, cname, phone, bcode, total, bal in db.execute(stmt).tuples()]
     return rows, counts
 
@@ -421,7 +447,7 @@ def customer_orders(db: Session, actor: Actor, customer_id: uuid.UUID) -> list[B
     if not actor.all_branches:
         stmt = stmt.where(OpticalOrder.branch_id.in_(actor.branch_ids or {uuid.UUID(int=0)}))
     t = today()
-    return [BoardRow(o, rno, "", "", bcode, total, bal, is_overdue(o, t))
+    return [BoardRow(o, rno, "", "", bcode, total, bal, is_overdue(o, t), is_lab_late(o, t))
             for o, rno, bcode, total, bal in db.execute(stmt).tuples()]
 
 
@@ -469,6 +495,9 @@ class OrderView:
     lines: list[JobLine]
     overdue: bool
     wa_url: str
+    lab: Lab | None = None
+    lab_late: bool = False
+    profit: "Profit | None" = None   # owners and managers only
 
 
 def view(db: Session, actor: Actor, order_id) -> OrderView:
@@ -489,4 +518,177 @@ def view(db: Session, actor: Actor, order_id) -> OrderView:
             parts[r.product_id].append((name, r.quantity, unit))
     lines = [JobLine(ln.name, ln.quantity, ln.unit, parts.get(ln.product_id, [])) for ln in sale.lines]
     url = wa_link(company.name, branch.name, customer.name, customer.phone, sale.receipt_no, sale.balance)
-    return OrderView(o, sale, customer, rx, branch, company, creator.name if creator else "", lines, is_overdue(o), url)
+    lab = db.get(Lab, o.lab_id) if o.lab_id else None
+    money = profit(db, o, sale) if actor.has(*MANAGE) else None
+    return OrderView(o, sale, customer, rx, branch, company, creator.name if creator else "", lines, is_overdue(o), url,
+                     lab, is_lab_late(o), money)
+
+
+# ── Labs ─────────────────────────────────────────────────────────────────
+def labs(db: Session, actor: Actor, active_only: bool = False) -> list[Lab]:
+    require(db, actor)
+    stmt = select(Lab).order_by(func.lower(Lab.name))
+    if active_only:
+        stmt = stmt.where(Lab.active)
+    return list(db.scalars(stmt))
+
+
+def save_lab(db: Session, actor: Actor, lab_id: uuid.UUID | None, data: dict) -> Lab:
+    require(db, actor)
+    actor.require(*MANAGE)
+    errors: dict[str, str] = {}
+    name = " ".join(str(data.get("name") or "").split())
+    if not 2 <= len(name) <= 80:
+        errors["name"] = "err.name_len"
+    phone = clean_phone(data.get("phone"))
+    if phone and not PHONE_RE.match(phone):
+        errors["phone"] = "err.phone"
+    notes = str(data.get("notes") or "").strip()
+    if len(notes) > 300:
+        errors["notes"] = "err.too_long"
+    if errors:
+        raise Invalid(errors)
+    if lab_id:
+        lab = db.get(Lab, lab_id)
+        if lab is None:
+            raise NotFound()
+        before = audit.snapshot(lab, ("name", "phone", "notes", "active"))
+    else:
+        lab, before = Lab(company_id=actor.company_id), None
+    lab.name, lab.phone, lab.notes, lab.active = name, phone, notes, bool(data.get("active", True))
+    flush_unique(db, lab, {"name": "err.lab_taken"})
+    after = audit.snapshot(lab, ("name", "phone", "notes", "active"))
+    if after != before:
+        audit.record(db, actor, "update" if before else "create", "lab", lab.id, before=before, after=after)
+    return lab
+
+
+def _day(v, key: str, errors: dict, future_ok: bool = False) -> date | None:
+    raw = str(v or "").strip()
+    if not raw:
+        return None
+    try:
+        d = date.fromisoformat(raw)
+    except ValueError:
+        errors[key] = "err.date"
+        return None
+    if d < today() - timedelta(days=365) or d > today() + timedelta(days=365 if future_ok else 0):
+        errors[key] = "err.lab_date"
+    return d
+
+
+LAB_FIELDS = ("lab_id", "lab_sent_on", "lab_due_on", "lab_received_on", "lab_cost", "lab_note")
+
+
+def update_lab_job(db: Session, actor: Actor, order_id, data: dict) -> OpticalOrder:
+    """Which lab, when it went, when the lab promised it, when it came back, and (owner/manager) what the lab charged.
+    Sending an order that is still 'ordered' moves it to 'in progress'."""
+    o = get_order(db, actor, order_id)
+    actor.require_employee()
+    errors: dict[str, str] = {}
+    lab_id = None
+    if data.get("lab_id"):
+        try:
+            lab = db.get(Lab, uuid.UUID(str(data["lab_id"])))
+        except ValueError:
+            lab = None
+        if lab is None or (not lab.active and lab.id != o.lab_id):
+            errors["lab_id"] = "err.lab"
+        else:
+            lab_id = lab.id
+    sent = _day(data.get("lab_sent_on"), "lab_sent_on", errors)
+    due = _day(data.get("lab_due_on"), "lab_due_on", errors, future_ok=True)
+    back = _day(data.get("lab_received_on"), "lab_received_on", errors)
+    if sent and not lab_id:
+        errors["lab_id"] = "err.lab_needed"
+    if back and not sent:
+        errors["lab_received_on"] = "err.lab_not_sent"
+    if sent and due and due < sent:
+        errors["lab_due_on"] = "err.lab_due_before"
+    if sent and back and back < sent:
+        errors["lab_received_on"] = "err.lab_back_before"
+    note = str(data.get("lab_note") or "").strip()
+    if len(note) > 300:
+        errors["lab_note"] = "err.too_long"
+    cost = o.lab_cost
+    if actor.has(*MANAGE) and "lab_cost" in data:
+        raw = re.sub(r"[^\d]", "", str(data.get("lab_cost") or ""))
+        cost = int(raw) if raw else None
+        if cost is not None and cost > 1_000_000_000:
+            errors["lab_cost"] = "err.range"
+    if errors:
+        raise Invalid(errors)
+    before = audit.snapshot(o, LAB_FIELDS)
+    o.lab_id, o.lab_sent_on, o.lab_due_on, o.lab_received_on, o.lab_cost, o.lab_note = lab_id, sent, due, back, cost, note
+    moved = sent is not None and o.status == "ordered"
+    if moved:
+        o.status = "in_progress"
+    db.flush()
+    after = audit.snapshot(o, LAB_FIELDS)
+    if after != before or moved:
+        audit.record(db, actor, "lab", "optical_order", o.id, before=before, after=after | ({"status": o.status} if moved else {}))
+    db.refresh(o)
+    return o
+
+
+@dataclass
+class LabStats:
+    lab: Lab
+    at_lab: int
+    late: int
+    jobs_30d: int
+    cost_30d: int
+
+
+def lab_stats(db: Session, actor: Actor) -> list[LabStats]:
+    """Per lab: orders there now, late ones, and jobs + cost sent in the last 30 days. Two queries."""
+    rows = labs(db, actor)
+    scope = _scope(actor, None)
+    since = today() - timedelta(days=30)
+    recent = OpticalOrder.lab_sent_on >= since
+    stats = {lid: (a, l, j, c) for lid, a, l, j, c in db.execute(
+        select(OpticalOrder.lab_id, func.count().filter(_at_lab_sql()), func.count().filter(_lab_late_sql()),
+               func.count().filter(recent), func.coalesce(func.sum(OpticalOrder.lab_cost).filter(recent), 0))
+        .where(OpticalOrder.lab_id.is_not(None), *scope).group_by(OpticalOrder.lab_id))}
+    return [LabStats(lab, *stats.get(lab.id, (0, 0, 0, 0))) for lab in rows]
+
+
+# ── Profit per order ─────────────────────────────────────────────────────
+@dataclass
+class Profit:
+    revenue: int                 # what the customer pays, without tax (0 when cancelled)
+    lab_cost: int | None         # None: sent to a lab but its cost is not entered yet
+    goods_cost: int | None       # None: some item has no purchase price on any receive
+    missing: list[str]           # items without a purchase price
+    profit: int | None
+
+
+def avg_costs(db: Session, product_ids) -> dict[uuid.UUID, Decimal]:
+    """Average purchase price per item over every receive that has one. One query."""
+    if not product_ids:
+        return {}
+    q = StockDocumentLine.quantity
+    return {pid: Decimal(total) / Decimal(qty) for pid, total, qty in db.execute(
+        select(StockDocumentLine.product_id, func.sum(q * StockDocumentLine.unit_cost), func.sum(q))
+        .join(StockDocument, StockDocument.id == StockDocumentLine.document_id)
+        .where(StockDocument.kind == "receive", StockDocumentLine.unit_cost.is_not(None), q > 0,
+               StockDocumentLine.product_id.in_(list(product_ids)))
+        .group_by(StockDocumentLine.product_id)) if qty}
+
+
+def profit(db: Session, o: OpticalOrder, sale: Sale) -> Profit:
+    """Revenue − lab cost − what the frame and lenses that left the shelf cost (average purchase price)."""
+    revenue = 0 if sale.status == "void" else sale.total - sale.tax
+    used: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
+    for pid, qty in db.execute(select(StockMovement.product_id, func.sum(StockMovement.quantity))
+                               .where(StockMovement.ref_type == "sale", StockMovement.ref_id == sale.id)
+                               .group_by(StockMovement.product_id)):
+        if qty < 0:
+            used[pid] = -qty
+    costs = avg_costs(db, used.keys())
+    missing_ids = [pid for pid in used if pid not in costs]
+    missing = sorted(db.scalars(select(Product.name).where(Product.id.in_(missing_ids)))) if missing_ids else []
+    goods = None if missing else int(sum((used[p] * costs[p] for p in used), Decimal(0)).quantize(Decimal(1)))
+    lab = o.lab_cost if o.lab_cost is not None else (None if o.lab_id else 0)
+    money = revenue - lab - goods if goods is not None and lab is not None else None
+    return Profit(revenue, lab, goods, missing, money)

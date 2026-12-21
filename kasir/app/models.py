@@ -461,3 +461,21 @@ class OpticalOrder(Base):
     picked_up_at: Mapped[datetime | None]
     cancelled_at: Mapped[datetime | None]
     cancel_reason: Mapped[str | None]
+    lab_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    lab_sent_on: Mapped[date | None]
+    lab_due_on: Mapped[date | None]           # the date the lab promised it back
+    lab_received_on: Mapped[date | None]
+    lab_cost: Mapped[int | None] = mapped_column(BigInteger)
+    lab_note: Mapped[str] = mapped_column(Text, default="")
+
+
+class Lab(Base):
+    """An outside lab that grinds and fits lenses."""
+    __tablename__ = "labs"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str]
+    phone: Mapped[str] = mapped_column(default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")

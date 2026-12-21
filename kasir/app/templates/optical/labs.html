@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state, active_chip, err, cls, aria with context %}
+{% block title %}{{ t("lab.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("lab.title"), t("lab.sub")) %}
+  <a href="/orders?status=at_lab" class="btn-secondary">{{ icon("beaker") }}{{ t("ost.at_lab") }}</a>
+{% endcall %}
+<div class="grid gap-6 lg:grid-cols-3">
+  <form method="post" class="card h-fit space-y-4 p-6" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2 class="font-semibold text-slate-900">{{ t("lab.new") }}</h2>
+    {% set ne = errors if not edit_id else {} %}
+    {% set nv = values if not edit_id else {} %}
+    <div><label class="label" for="new-name">{{ t("lab.name") }}</label>
+      <input class="{{ cls(ne, 'name') }}" id="new-name" name="name" maxlength="80" required value="{{ nv.get('name', '') }}"{{ aria(ne, 'name') }}>{{ err(ne, 'name') }}</div>
+    <div><label class="label" for="new-phone">{{ t("lab.phone") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(ne, 'phone') }}" id="new-phone" name="phone" inputmode="tel" value="{{ nv.get('phone', '') }}"{{ aria(ne, 'phone') }}>{{ err(ne, 'phone') }}</div>
+    <div><label class="label" for="new-notes">{{ t("lab.notes") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(ne, 'notes') }}" id="new-notes" name="notes" maxlength="300" value="{{ nv.get('notes', '') }}">{{ err(ne, 'notes') }}</div>
+    <button class="btn-primary w-full" data-busy="{{ t('common.saving') }}">{{ icon("plus") }}{{ t("common.add") }}</button>
+  </form>
+  <div class="lg:col-span-2">
+  {% if stats %}
+    <ul class="space-y-3">
+    {% for st in stats %}{% set lab = st.lab %}
+      {% set editing = edit_id == lab.id %}
+      <li class="card p-4" x-data="{ open: {{ 'true' if editing else 'false' }} }">
+        <div x-show="!open">
+          <div class="flex items-center gap-3">
+            <div class="min-w-0 flex-1"><p class="font-semibold text-slate-900">{{ lab.name }}</p>
+              <p class="text-xs text-slate-500">{% if lab.phone %}<span class="font-mono">{{ lab.phone }}</span>{% endif %}{% if lab.phone and lab.notes %} · {% endif %}{{ lab.notes }}</p></div>
+            {{ active_chip(lab.active) }}
+            <button type="button" class="btn-ghost px-3" @click="open = true" aria-label="{{ t('common.edit') }} {{ lab.name }}">{{ icon("pencil-square") }}</button>
+          </div>
+          <dl class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+            <div class="rounded-xl bg-slate-50 p-2"><dt class="text-xs text-slate-500">{{ t("ost.at_lab") }}</dt><dd class="font-semibold tabular-nums">{{ st.at_lab }}</dd></div>
+            <div class="rounded-xl p-2 {{ 'bg-rose-50 text-rose-800' if st.late else 'bg-slate-50' }}"><dt class="text-xs {{ 'text-rose-700' if st.late else 'text-slate-500' }}">{{ t("ost.lab_late") }}</dt><dd class="font-semibold tabular-nums">{{ st.late }}</dd></div>
+            <div class="rounded-xl bg-slate-50 p-2"><dt class="text-xs text-slate-500">{{ t("lab.jobs_30d") }}</dt><dd class="font-semibold tabular-nums">{{ st.jobs_30d }}</dd></div>
+            <div class="rounded-xl bg-slate-50 p-2"><dt class="text-xs text-slate-500">{{ t("lab.cost_30d") }}</dt><dd class="font-semibold tabular-nums">{{ st.cost_30d|rupiah }}</dd></div>
+          </dl>
+        </div>
+        <form method="post" x-show="open" x-cloak class="grid gap-3 sm:grid-cols-2" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="id" value="{{ lab.id }}">
+          {% set e = errors if editing else {} %}
+          <div><label class="label" for="n-{{ lab.id }}">{{ t("lab.name") }}</label>
+            <input class="{{ cls(e, 'name') }}" id="n-{{ lab.id }}" name="name" maxlength="80" value="{{ values.get('name') if editing else lab.name }}">{{ err(e, 'name') }}</div>
+          <div><label class="label" for="p-{{ lab.id }}">{{ t("lab.phone") }}</label>
+            <input class="{{ cls(e, 'phone') }}" id="p-{{ lab.id }}" name="phone" inputmode="tel" value="{{ values.get('phone') if editing else lab.phone }}">{{ err(e, 'phone') }}</div>
+          <div class="sm:col-span-2"><label class="label" for="t-{{ lab.id }}">{{ t("lab.notes") }}</label>
+            <input class="{{ cls(e, 'notes') }}" id="t-{{ lab.id }}" name="notes" maxlength="300" value="{{ values.get('notes') if editing else lab.notes }}">{{ err(e, 'notes') }}</div>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="active" class="h-5 w-5 rounded text-brand-600" {{ "checked" if lab.active }}> <span class="text-sm">{{ t("common.active") }}</span></label>
+          <div class="flex justify-end gap-2"><button type="button" class="btn-secondary" @click="open = false">{{ t("common.cancel") }}</button><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("common.save") }}</button></div>
+        </form>
+      </li>
+    {% endfor %}
+    </ul>
+  {% else %}
+    {{ empty_state("beaker", t("lab.empty")) }}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

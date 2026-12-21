@@ -93,7 +93,7 @@ def order_board(status: str = "open", branch: str = "", q: str = "", ctx: Ctx = 
     optical.require(ctx.db, ctx.actor)
     mine = branches.visible(ctx.db, ctx.actor)
     chosen = next((b for b in mine if str(b.id) == branch), None)
-    if status not in (*optical.STATUSES, "open", "late", "all"):
+    if status not in (*optical.STATUSES, "open", "late", "at_lab", "lab_late", "all"):
         status = "open"
     rows, counts = optical.board(ctx.db, ctx.actor, status, chosen.id if chosen else None, q)
     return render(ctx, "optical/orders.html", rows=rows, counts=counts, status=status, branches=mine, branch=chosen, q=q,
@@ -153,7 +153,7 @@ def _order_page(ctx: Ctx, order_id, errors: dict | None = None, values: dict | N
     v = optical.view(ctx.db, ctx.actor, order_id)
     return render(ctx, "optical/order.html", status_code=status_code, v=v, errors=errors or {}, values=values or {},
                   shift=shifts.current(ctx.db, ctx.actor), methods=pos.METHODS, fmt=optical.fmt_power,
-                  flow=optical.FLOW)
+                  flow=optical.FLOW, labs=optical.labs(ctx.db, ctx.actor), today=optical.today())
 
 
 @router.get("/orders/{order_id}")
@@ -171,6 +171,48 @@ async def order_status(order_id: uuid.UUID, request: Request, ctx: Ctx = Depends
         return _order_page(ctx, order_id, e.errors, status_code=422)
     ctx.db.commit()
     return redirect(ctx, f"/orders/{order_id}", ctx.t("opt.status_saved", status=ctx.t("ost." + o.status)))
+
+
+@router.post("/orders/{order_id}/lab")
+async def order_lab(order_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    try:
+        optical.update_lab_job(ctx.db, ctx.actor, order_id, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        return _order_page(ctx, order_id, e.errors, values=f, status_code=422)
+    ctx.db.commit()
+    return redirect(ctx, f"/orders/{order_id}#lab", ctx.t("opt.lab_saved"))
+
+
+# ── Labs ──────────────────────────────────────────────────────────────────
+def _labs_page(ctx: Ctx, errors: dict | None = None, values: dict | None = None, edit_id=None, status_code: int = 200):
+    ctx.actor.require(*optical.MANAGE)
+    return render(ctx, "optical/labs.html", status_code=status_code, stats=optical.lab_stats(ctx.db, ctx.actor),
+                  errors=errors or {}, values=values or {}, edit_id=edit_id)
+
+
+@router.get("/labs")
+def lab_list(ctx: Ctx = Depends(user_ctx)):
+    optical.require(ctx.db, ctx.actor)
+    return _labs_page(ctx)
+
+
+@router.post("/labs")
+async def lab_save(request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    f["active"] = "active" in f or not f.get("id")
+    try:
+        lab_id = uuid.UUID(f["id"]) if f.get("id") else None
+    except ValueError:
+        lab_id = None
+    try:
+        optical.save_lab(ctx.db, ctx.actor, lab_id, f)
+    except Invalid as e:
+        ctx.db.rollback()
+        return _labs_page(ctx, e.errors, f, lab_id, 422)
+    ctx.db.commit()
+    return redirect(ctx, "/labs", ctx.t("common.saved"))
 
 
 @router.post("/orders/{order_id}/pay")

@@ -42,6 +42,7 @@
         {% if company and company.feature_optical %}
           {{ nav("/orders", "eye", t("nav.orders")) }}
           {{ nav("/customers", "users", t("nav.customers")) }}
+          {% if role in ("owner", "manager") %}{{ nav("/labs", "beaker", t("nav.labs")) }}{% endif %}
         {% endif %}
       {% endif %}
       {{ nav("/attendance", "finger-print", t("nav.attendance")) }}

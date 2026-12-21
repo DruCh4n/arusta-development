@@ -9,11 +9,11 @@
 {% endcall %}
 {% set base = "&branch=" ~ (branch.id if branch else "") ~ ("&q=" ~ q|urlencode if q else "") %}
 <nav class="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="{{ t('opt.status') }}">
-  {% for key, cls_on in (("open", "bg-slate-900 text-white"), ("late", "bg-amber-600 text-white"), ("ordered", "bg-slate-700 text-white"), ("in_progress", "bg-sky-700 text-white"), ("ready", "bg-emerald-700 text-white"), ("picked_up", "bg-brand-700 text-white"), ("cancelled", "bg-rose-700 text-white"), ("all", "bg-slate-900 text-white")) %}
+  {% for key, cls_on in (("open", "bg-slate-900 text-white"), ("late", "bg-amber-600 text-white"), ("at_lab", "bg-violet-700 text-white"), ("lab_late", "bg-rose-600 text-white"), ("ordered", "bg-slate-700 text-white"), ("in_progress", "bg-sky-700 text-white"), ("ready", "bg-emerald-700 text-white"), ("picked_up", "bg-brand-700 text-white"), ("cancelled", "bg-rose-700 text-white"), ("all", "bg-slate-900 text-white")) %}
     {% set on = status == key %}
     <a href="/orders?status={{ key }}{{ base }}" class="flex min-h-[40px] shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium ring-1 ring-inset {{ cls_on ~ ' ring-transparent' if on else 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50' }}" {% if on %}aria-current="page"{% endif %}>
       {{ t("ost." ~ key) }}
-      {% if key != "all" %}<span class="rounded-full px-1.5 text-xs tabular-nums {{ 'bg-white/20' if on else ('bg-amber-100 text-amber-900' if key == 'late' and counts[key] else 'bg-slate-100') }}">{{ counts[key] }}</span>{% endif %}
+      {% if key != "all" %}<span class="rounded-full px-1.5 text-xs tabular-nums {{ 'bg-white/20' if on else ('bg-amber-100 text-amber-900' if key in ('late', 'lab_late') and counts[key] else 'bg-slate-100') }}">{{ counts[key] }}</span>{% endif %}
     </a>
   {% endfor %}
 </nav>
@@ -42,7 +42,8 @@
         <td data-label="{{ t('opt.order_no') }}"><a href="/orders/{{ r.order.id }}" class="font-mono text-sm font-medium text-slate-900 hover:text-brand-700">{{ r.receipt_no }}</a>
           {% if branches|length > 1 %}<span class="ml-1 text-xs text-slate-500">{{ r.branch }}</span>{% endif %}</td>
         <td data-label="{{ t('opt.customer') }}">{{ r.customer }}<span class="block font-mono text-xs text-slate-500">{{ r.phone }}</span></td>
-        <td data-label="{{ t('opt.status') }}">{{ status_chip(r.order.status, r.overdue) }}</td>
+        <td data-label="{{ t('opt.status') }}">{{ status_chip(r.order.status, r.overdue) }}
+          {% if r.lab_late %}<span class="chip-rose ml-1">{{ t("ost.lab_late") }}</span>{% elif r.order.lab_sent_on and not r.order.lab_received_on and r.order.status in ("ordered", "in_progress", "ready") %}<span class="chip-violet ml-1">{{ t("ost.at_lab") }}</span>{% endif %}</td>
         <td data-label="{{ t('opt.promised') }}" class="whitespace-nowrap text-sm {{ 'font-semibold text-amber-800' if r.overdue }}">{{ r.order.promised_date.strftime("%d-%m-%Y") if r.order.promised_date else "—" }}</td>
         <td data-label="{{ t('pos.total') }}" class="whitespace-nowrap text-right tabular-nums">{{ r.total|rupiah }}</td>
         <td data-label="{{ t('opt.balance') }}" class="whitespace-nowrap text-right tabular-nums {{ 'font-semibold text-rose-700' if r.balance and r.order.status != 'cancelled' }}">{{ (r.balance|rupiah) if r.order.status != "cancelled" else "—" }}</td>

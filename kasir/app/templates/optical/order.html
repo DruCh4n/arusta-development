@@ -83,6 +83,73 @@
       </ul>
     </section>
     {% endif %}
+
+    {# Lab: which lab, when it went, when the lab promised it, when it came back, what it cost #}
+    {% set lv = values if values.get("lab_id") is not none else {} %}
+    <section id="lab" class="card p-6">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="flex items-center gap-2 font-semibold text-slate-900">{{ icon("beaker", "h-5 w-5 text-brand-600") }}{{ t("opt.lab") }}</h2>
+        {% if v.lab_late %}<span class="chip-rose">{{ t("ost.lab_late") }}</span>
+        {% elif o.lab_sent_on and not o.lab_received_on %}<span class="chip-violet">{{ t("ost.at_lab") }}</span>
+        {% elif o.lab_received_on %}<span class="chip-emerald">{{ t("opt.lab_back") }}</span>{% endif %}
+      </div>
+      {% if not labs %}
+        <p class="text-sm text-slate-600">{{ t("opt.no_labs") }}{% if actor.has("owner", "manager") %} <a href="/labs" class="font-medium text-brand-700 hover:underline">{{ t("opt.add_lab") }} →</a>{% endif %}</p>
+      {% elif actor.is_admin %}
+        <dl class="grid gap-2 text-sm sm:grid-cols-2">
+          <div><dt class="text-slate-500">{{ t("opt.lab_name") }}</dt><dd>{{ v.lab.name if v.lab else "—" }}</dd></div>
+          <div><dt class="text-slate-500">{{ t("opt.lab_sent") }}</dt><dd>{{ o.lab_sent_on.strftime("%d-%m-%Y") if o.lab_sent_on else "—" }}</dd></div>
+        </dl>
+      {% else %}
+      <form method="post" action="/orders/{{ o.id }}/lab" class="space-y-4" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% set cur = lv.get("lab_id", o.lab_id|string if o.lab_id else "") %}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div><label class="label" for="lab_id">{{ t("opt.lab_name") }}</label>
+            <select class="{{ cls(errors, 'lab_id') }}" id="lab_id" name="lab_id"{{ aria(errors, 'lab_id') }}>
+              <option value="">—</option>
+              {% for lab in labs %}{% if lab.active or lab.id == o.lab_id %}<option value="{{ lab.id }}" {{ "selected" if cur == lab.id|string }}>{{ lab.name }}</option>{% endif %}{% endfor %}
+            </select>{{ err(errors, 'lab_id') }}</div>
+          {% if actor.has("owner", "manager") %}
+          <div><label class="label" for="lab_cost_display">{{ t("opt.lab_cost") }}</label>
+            <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-slate-500">Rp</span>
+              {% set c = lv.get("lab_cost", o.lab_cost) %}
+              <input class="{{ cls(errors, 'lab_cost') }} pl-10 text-right tabular-nums" id="lab_cost_display" inputmode="numeric" autocomplete="off" data-rupiah="lab_cost"
+                     value="{{ c|dots if c not in (none, '') else '' }}"></div>
+            <input type="hidden" name="lab_cost" value="{{ c if c is not none else '' }}">{{ err(errors, 'lab_cost') }}</div>
+          {% endif %}
+        </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          {% for key, label in (("lab_sent_on", "opt.lab_sent"), ("lab_due_on", "opt.lab_due"), ("lab_received_on", "opt.lab_received")) %}
+          {% set d = lv.get(key) if lv else (o[key].isoformat() if o[key] else "") %}
+          <div><label class="label" for="{{ key }}">{{ t(label) }}</label>
+            <input type="date" class="{{ cls(errors, key) }}" id="{{ key }}" name="{{ key }}" value="{{ d or '' }}"
+                   {% if key != "lab_due_on" %}max="{{ today.isoformat() }}"{% endif %}{{ aria(errors, key) }}>{{ err(errors, key) }}</div>
+          {% endfor %}
+        </div>
+        <div><label class="label" for="lab_note">{{ t("opt.lab_note") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+          <input class="{{ cls(errors, 'lab_note') }}" id="lab_note" name="lab_note" maxlength="300" value="{{ lv.get('lab_note', o.lab_note) or '' }}">{{ err(errors, 'lab_note') }}</div>
+        <p class="text-xs text-slate-500">{{ t("opt.lab_help") }}</p>
+        <div class="flex justify-end"><button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ t("opt.lab_save") }}</button></div>
+      </form>
+      {% endif %}
+    </section>
+
+    {% if v.profit %}{% set pr = v.profit %}
+    <section class="card p-6">
+      <h2 class="mb-3 font-semibold text-slate-900">{{ t("opt.profit") }}</h2>
+      <dl class="space-y-1 text-sm tabular-nums">
+        <div class="flex justify-between"><dt>{{ t("opt.revenue") }}</dt><dd>{{ pr.revenue|rupiah }}</dd></div>
+        <div class="flex justify-between text-slate-600"><dt>− {{ t("opt.lab_cost") }}</dt><dd>{{ pr.lab_cost|rupiah if pr.lab_cost is not none else t("opt.not_entered") }}</dd></div>
+        <div class="flex justify-between text-slate-600"><dt>− {{ t("opt.goods_cost") }}</dt><dd>{{ pr.goods_cost|rupiah if pr.goods_cost is not none else t("opt.unknown") }}</dd></div>
+        <div class="flex justify-between border-t border-slate-100 pt-2 text-base font-bold {{ 'text-rose-700' if pr.profit is not none and pr.profit < 0 else 'text-emerald-700' }}">
+          <dt>{{ t("opt.profit") }}</dt><dd>{{ pr.profit|rupiah if pr.profit is not none else "—" }}</dd></div>
+      </dl>
+      {% if pr.missing %}<p class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{{ t("opt.cost_missing", items=pr.missing|join(", ")) }}</p>{% endif %}
+      {% if pr.lab_cost is none %}<p class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{{ t("opt.lab_cost_missing") }}</p>{% endif %}
+      <p class="mt-3 text-xs text-slate-500">{{ t("opt.profit_help") }}</p>
+    </section>
+    {% endif %}
   </div>
 
   <div class="space-y-6">

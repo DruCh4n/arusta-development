@@ -10,9 +10,9 @@
     <h2 class="flex items-center gap-2 font-semibold text-slate-900">{{ icon("eye", "h-5 w-5 text-brand-600") }}{{ t("dash.optical") }}</h2>
     <a href="/orders/new" class="btn-secondary text-sm">{{ icon("plus") }}{{ t("opt.new_order") }}</a>
   </div>
-  <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-    {% for key, color in (("ordered", "text-slate-900"), ("in_progress", "text-sky-700"), ("ready", "text-emerald-700"), ("late", "text-amber-700")) %}
-    <a href="/orders?status={{ key }}" class="rounded-xl p-3 ring-1 ring-slate-200 transition hover:ring-brand-300 {{ 'bg-amber-50 ring-amber-200' if key == 'late' and optical[key] }}">
+  <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+    {% for key, color in (("ordered", "text-slate-900"), ("in_progress", "text-sky-700"), ("ready", "text-emerald-700"), ("late", "text-amber-700"), ("lab_late", "text-rose-700")) %}
+    <a href="/orders?status={{ key }}" class="rounded-xl p-3 ring-1 ring-slate-200 transition hover:ring-brand-300 {{ 'bg-amber-50 ring-amber-200' if key in ('late', 'lab_late') and optical[key] }}">
       <p class="text-2xl font-bold tabular-nums {{ color if optical[key] else 'text-slate-400' }}">{{ optical[key] }}</p>
       <p class="text-sm text-slate-600">{{ t("ost." ~ key) }}</p></a>
     {% endfor %}

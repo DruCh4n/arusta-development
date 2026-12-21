@@ -25,6 +25,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | 9 · Optical module: customers, prescriptions (append-only), glasses orders with deposit + balance, orders board, WhatsApp "ready" link, A5 lab job sheet | ✅ |
 | 10 · Demo data (`seed-demo`), phone link + `/connect` QR, guides, database setup / backup / restore workflows | ✅ |
 | Next #1 · Variants: one model in many colours/sizes, stock per variant, picker on the till | ✅ |
+| Next #2 · Lab tracking (lab, dates, cost, late alerts) and real profit per order | ✅ |
 
 ## How it is put together
 
@@ -92,6 +93,12 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   cancelling (manager/owner, with a reason) voids the sale so the frame and lens stock comes back. The order
   number is the sale's receipt number. `/orders/{id}/sheet` is a one-page A5 job sheet with a QR code; packages
   are listed with their frame + lenses.
+- **Labs + profit (migration 0010).** `/labs` (owner/manager) lists outside labs with orders there now, late ones
+  and the last 30 days' jobs and cost. On an order anyone working it records the lab, sent / lab-promised / back
+  dates (sending moves "ordered" to "in progress"); owners and managers add the lab cost. "Lab late" = sent, not
+  back, past the lab's date: a board filter, a chip and a dashboard tile. Profit per order (owners/managers only)
+  = sale without tax − lab cost − frame/lens cost at the average purchase price from receives; it says "unknown"
+  instead of guessing when a purchase price or the lab cost is missing.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every
