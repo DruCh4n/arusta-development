@@ -307,6 +307,7 @@ class StockDocument(Base):
     supplier: Mapped[str] = mapped_column(default="")
     reason: Mapped[str] = mapped_column(default="")
     note: Mapped[str] = mapped_column(Text, default="")
+    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     lines: Mapped[list["StockDocumentLine"]] = relationship(
@@ -581,3 +582,35 @@ class CashMove(Base):
     reason: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class PurchaseOrder(Base):
+    """An order to a supplier for one branch. Stock goes up only through 'receive' documents that point to it."""
+    __tablename__ = "purchase_orders"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    number: Mapped[str]
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    supplier: Mapped[str]
+    supplier_phone: Mapped[str] = mapped_column(default="")
+    expected_on: Mapped[date | None]
+    note: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(default="draft")
+    sent_at: Mapped[datetime | None]
+    closed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    lines: Mapped[list["PurchaseOrderLine"]] = relationship(
+        lazy="selectin", order_by="PurchaseOrderLine.line_no", viewonly=True,
+        primaryjoin="PurchaseOrder.id == foreign(PurchaseOrderLine.order_id)")
+
+
+class PurchaseOrderLine(Base):
+    __tablename__ = "purchase_order_lines"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    line_no: Mapped[int]
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    unit_cost: Mapped[int | None] = mapped_column(BigInteger)

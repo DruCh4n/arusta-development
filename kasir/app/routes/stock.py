@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from ..actor import Invalid, NotFound
 from ..models import Branch, Product, User
-from ..services import branches, stock, stockdocs
+from ..services import branches, purchasing, stock, stockdocs
 from ..web import Ctx, form_dict, redirect, render, user_ctx
 
 router = APIRouter()
@@ -59,16 +59,26 @@ def _form(ctx: Ctx, kind: str, branch: str, values: dict, errors: dict, status_c
             "rows": [{"product_id": p, "quantity": q, "unit_cost": c} for p, q, c in zip(
                 values.get("product_ids") or [], values.get("quantities") or [], (values.get("unit_costs") or []) + [""] * 300)]}
     counted = dict(zip(values.get("product_ids") or [], values.get("counted") or [])) if kind == "count" else {}
-    return render(ctx, "stock/form.html", status_code=status_code, kind=kind, branches=mine, branch=chosen, targets=targets,
+    order = purchasing.get(ctx.db, ctx.actor, values["purchase_order_id"]) if values.get("purchase_order_id") else None
+    return render(ctx, "stock/form.html", status_code=status_code, kind=kind, order=order, branches=mine, branch=chosen, targets=targets,
                   values=values, errors=errors, form_data=data, products=[p for p in products if p.active], balances=bal,
                   counted=counted)
 
 
 @router.get("/stock/docs/new")
-def doc_new(kind: str = "receive", branch: str = "", ctx: Ctx = Depends(user_ctx)):
+def doc_new(kind: str = "receive", branch: str = "", po: str = "", ctx: Ctx = Depends(user_ctx)):
     if kind not in stockdocs.KINDS:
         raise NotFound()
-    return _form(ctx, kind, branch, {}, {})
+    values: dict = {}
+    if kind == "receive" and po:
+        order = purchasing.get(ctx.db, ctx.actor, po)
+        left = [x for x in purchasing.view(ctx.db, order) if x.left > 0]
+        values = {"purchase_order_id": str(order.id), "branch_id": str(order.branch_id), "supplier": order.supplier,
+                  "product_ids": [str(x.line.product_id) for x in left],
+                  "quantities": [format(x.left.normalize(), "f") for x in left],
+                  "unit_costs": [str(x.line.unit_cost) if x.line.unit_cost is not None else "" for x in left]}
+        branch = str(order.branch_id)
+    return _form(ctx, kind, branch, values, {})
 
 
 @router.post("/stock/docs/new")

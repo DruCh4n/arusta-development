@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header with context %}
+{% block title %}{{ po.number }}{% endblock %}
+{% block content %}
+{% call page_header(po.number, po.supplier ~ " · " ~ branch.name) %}
+  <a href="/purchase-orders" class="btn-secondary">{{ t("common.back") }}</a>
+  <a href="/purchase-orders/{{ po.id }}/print" class="btn-secondary">{{ icon("printer") }}{{ t("po.print") }}</a>
+  {% if po.status == "draft" %}<a href="/purchase-orders/{{ po.id }}/edit" class="btn-secondary">{{ icon("pencil-square") }}{{ t("common.edit") }}</a>{% endif %}
+  {% if po.status in ("sent", "partial") %}<a href="/stock/docs/new?kind=receive&po={{ po.id }}" class="btn-primary">{{ icon("truck") }}{{ t("po.receive") }}</a>{% endif %}
+{% endcall %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t(errors.values()|first) }}</div>{% endif %}
+<div class="grid gap-6 lg:grid-cols-3">
+  <section class="card space-y-4 p-6 text-sm">
+    <p>{% include "purchasing/_status.html" %}</p>
+    <dl class="space-y-2">
+      <div><dt class="text-xs text-slate-500">{{ t("stockdoc.supplier") }}</dt><dd class="font-medium">{{ po.supplier }}{% if po.supplier_phone %} · {{ po.supplier_phone }}{% endif %}</dd></div>
+      <div><dt class="text-xs text-slate-500">{{ t("po.deliver_to") }}</dt><dd class="font-medium">{{ branch.name }} ({{ branch.code }})</dd></div>
+      <div><dt class="text-xs text-slate-500">{{ t("po.expected_on") }}</dt><dd class="font-medium {{ 'text-rose-700' if late }}">{{ po.expected_on.strftime("%d-%m-%Y") if po.expected_on else "—" }}</dd></div>
+      <div><dt class="text-xs text-slate-500">{{ t("po.made") }}</dt><dd>{{ po.created_at|wib }} · {{ who }}</dd></div>
+      {% if po.sent_at %}<div><dt class="text-xs text-slate-500">{{ t("po.sent_at") }}</dt><dd>{{ po.sent_at|wib }}</dd></div>{% endif %}
+      {% if po.note %}<div><dt class="text-xs text-slate-500">{{ t("pos.note") }}</dt><dd>{{ po.note }}</dd></div>{% endif %}
+    </dl>
+    <div class="space-y-2 border-t border-slate-100 pt-4">
+      {% if wa and po.status in ("draft", "sent", "partial") %}
+      <a href="{{ wa }}" target="_blank" rel="noopener" class="btn-secondary w-full">{{ icon("chat-bubble-left-right") }}{{ t("po.whatsapp") }}</a>{% endif %}
+      {% if po.status == "draft" %}
+      <form method="post" action="/purchase-orders/{{ po.id }}/status"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="send">
+        <button class="btn-primary w-full" data-busy="{{ t('common.saving') }}">{{ icon("paper-airplane") }}{{ t("po.mark_sent") }}</button></form>
+      <p class="text-xs text-slate-500">{{ t("po.send_help") }}</p>{% endif %}
+      {% if po.status in ("sent", "partial") %}
+      <form method="post" action="/purchase-orders/{{ po.id }}/status" data-confirm="{{ t('po.close_confirm') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="close">
+        <button class="btn-secondary w-full">{{ icon("check-circle") }}{{ t("po.close") }}</button></form>{% endif %}
+      {% if po.status in ("draft", "sent") and not receipts %}
+      <form method="post" action="/purchase-orders/{{ po.id }}/status" data-confirm="{{ t('po.cancel_confirm') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="cancel">
+        <button class="btn-ghost w-full text-rose-700">{{ icon("x-circle") }}{{ t("po.cancel") }}</button></form>{% endif %}
+    </div>
+  </section>
+  <section class="card overflow-hidden lg:col-span-2">
+    <table class="table-stack">
+      <thead><tr><th>{{ t("stock.product") }}</th><th class="text-right">{{ t("po.ordered") }}</th><th class="text-right">{{ t("po.received") }}</th><th class="text-right">{{ t("po.unit_cost") }}</th><th class="text-right">{{ t("po.total") }}</th></tr></thead>
+      <tbody>
+      {% for x in lines %}
+        <tr>
+          <td data-label="{{ t('stock.product') }}" class="font-medium">{{ x.product.name }}</td>
+          <td data-label="{{ t('po.ordered') }}" class="text-right tabular-nums">{{ x.line.quantity|qty }} {{ x.product.unit }}</td>
+          <td data-label="{{ t('po.received') }}" class="text-right tabular-nums {{ 'text-emerald-700' if x.left == 0 else 'text-amber-700' if x.received > 0 else 'text-slate-400' }}">{{ x.received|qty }}</td>
+          <td data-label="{{ t('po.unit_cost') }}" class="whitespace-nowrap text-right tabular-nums">{{ x.line.unit_cost|rupiah if x.line.unit_cost is not none else "—" }}</td>
+          <td data-label="{{ t('po.total') }}" class="whitespace-nowrap text-right tabular-nums">{{ x.amount|rupiah if x.line.unit_cost is not none else "—" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+      {% if total %}<tfoot><tr class="border-t border-slate-200 font-bold"><td class="px-4 py-3" colspan="4">{{ t("po.total") }}</td><td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">{{ total|rupiah }}</td></tr></tfoot>{% endif %}
+    </table>
+  </section>
+</div>
+{% if receipts %}
+<section class="card mt-6 p-6">
+  <h2 class="mb-3 font-semibold text-slate-900">{{ t("po.receipts") }}</h2>
+  <ul class="divide-y divide-slate-100 text-sm">{% for d in receipts %}
+    <li class="flex justify-between py-2"><a href="/stock/docs/{{ d.id }}" class="font-mono font-semibold text-brand-700 hover:underline">{{ d.number }}</a><span class="text-slate-600">{{ d.created_at|wib }} · {{ d.lines|length }} {{ t("stockdoc.lines")|lower }}</span></li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

@@ -29,7 +29,7 @@ from .config import settings
 from .db import SessionLocal, set_company
 from .models import (AttendanceLog, Branch, Customer, OpticalOrder, OpticalRemake, OpticalRemakeLine, Payment, Prescription, Product, Sale, SaleLine, Schedule,
                      Shift, StockDocument, StockDocumentLine, StockMovement, User)
-from .services import branches, catalog, companies, optical, pos, returns, shifts, users
+from .services import branches, catalog, companies, optical, pos, purchasing, returns, shifts, stockdocs, users
 
 PASSWORD = "demo12345"
 PIN = "123456"
@@ -512,7 +512,36 @@ def seed_kopi(days: int, code: str = CODES["kopi"], seed: int = 7) -> uuid.UUID 
         _demo_returns(db, owner, now)
         _demo_cash(db, owner)
         _demo_discounts(db, cid, cashiers[sdr], sdr)
+        _demo_purchase_orders(db, owner, sdr, kmg, bsd, today)
     return cid
+
+
+def _demo_purchase_orders(db: Session, owner: Actor, sdr, kmg, bsd, today: date) -> None:
+    """Three supplier orders: one sent and late (Sudirman), one half delivered (Kemang), one draft (BSD)."""
+    pid = {n: i for n, i in db.execute(text("select name, id from products where tracks_stock and variant_of is null")).all()}
+
+    def order(branch, supplier, phone, due, items, note=""):
+        po = purchasing.create(db, owner, {"branch_id": str(branch), "supplier": supplier, "supplier_phone": phone,
+                                           "expected_on": due.isoformat(), "note": note,
+                                           "product_ids": [str(pid[n]) for n, _, _ in items],
+                                           "quantities": [q for _, q, _ in items], "unit_costs": [c for _, _, c in items]})
+        db.commit()
+        return po
+
+    late = order(sdr, "CV Sumber Kopi Nusantara", "0812 1111 2222", today - timedelta(days=1),
+                 [("Biji kopi house blend", "5000", "260"), ("Susu segar", "10000", "20")], "Kirim pagi sebelum jam 9")
+    purchasing.set_status(db, owner, late.id, "send")
+    part = order(kmg, "CV Sumber Kopi Nusantara", "0812 1111 2222", today + timedelta(days=1),
+                 [("Biji kopi house blend", "3000", "260"), ("Cup 12oz + tutup", "500", "1200")])
+    purchasing.set_status(db, owner, part.id, "send")
+    db.commit()
+    stockdocs.create(db, owner, "receive", {"branch_id": str(kmg), "purchase_order_id": str(part.id),
+                                            "product_ids": [str(pid["Biji kopi house blend"]), str(pid["Cup 12oz + tutup"])],
+                                            "quantities": ["2000", "500"], "unit_costs": ["260", "1200"],
+                                            "note": "Biji kopi baru datang 2 kg, sisanya menyusul"})
+    db.commit()
+    order(bsd, "Roti & Air Segar", "0813 3333 4444", today + timedelta(days=2),
+          [("Croissant Mentega", "24", "11000"), ("Air Mineral", "48", "3000")])
 
 
 def _demo_discounts(db: Session, cid, cashier_id, branch_id) -> None:

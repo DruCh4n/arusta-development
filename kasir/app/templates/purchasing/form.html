@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria, empty_state with context %}
+{% set title = t("po.edit", number=po.number) if po else t("po.new") %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% call page_header(title, t("po.form_help")) %}
+  <a href="{{ '/purchase-orders/' ~ po.id if po else '/purchase-orders' }}" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if not branch %}{{ empty_state("building-storefront", t("menu.no_branch")) }}
+{% elif not products %}{{ empty_state("cube", t("stock.empty"), "/products/new", t("product.empty_cta")) }}
+{% else %}
+{% if errors %}<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">{{ t(errors.lines) if errors.get("lines") else t("err.form") }}</div>{% endif %}
+{% if values.get("suggested") %}<div class="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">{{ icon("light-bulb", "inline h-5 w-5") }} {{ t("po.suggested", n=values.suggested) }}</div>{% endif %}
+<script type="application/json" id="po-data">{{ form_data|tojson }}</script>
+<form method="post" action="{{ '/purchase-orders/' ~ po.id ~ '/edit' if po else '/purchase-orders/new' }}" class="max-w-4xl space-y-6" novalidate x-data="poForm()">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="card grid gap-5 p-6 sm:grid-cols-2">
+    <div><label class="label" for="branch_id">{{ t("po.deliver_to") }}</label>
+      {% if po %}<p class="input bg-slate-50">{{ branch.name }} ({{ branch.code }})</p>
+      {% else %}<select class="{{ cls(errors, 'branch_id') }}" id="branch_id" name="branch_id" onchange="location.href = '/purchase-orders/new?branch=' + this.value"{{ aria(errors, 'branch_id') }}>
+        {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if b.id == branch.id }}>{{ b.name }} ({{ b.code }})</option>{% endfor %}
+      </select>{% endif %}{{ err(errors, 'branch_id') }}</div>
+    <div><label class="label" for="expected_on">{{ t("po.expected_on") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'expected_on') }}" type="date" id="expected_on" name="expected_on" value="{{ values.get('expected_on') or '' }}"{{ aria(errors, 'expected_on') }}>{{ err(errors, 'expected_on') }}</div>
+    <div><label class="label" for="supplier">{{ t("stockdoc.supplier") }}</label>
+      <input class="{{ cls(errors, 'supplier') }}" id="supplier" name="supplier" maxlength="80" required value="{{ values.get('supplier') or '' }}"{{ aria(errors, 'supplier') }}>{{ err(errors, 'supplier') }}</div>
+    <div><label class="label" for="supplier_phone">{{ t("po.supplier_phone") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'supplier_phone') }}" id="supplier_phone" name="supplier_phone" inputmode="tel" maxlength="20" value="{{ values.get('supplier_phone') or '' }}"{{ aria(errors, 'supplier_phone') }}>
+      <p class="mt-1 text-xs text-slate-500">{{ t("po.phone_help") }}</p>{{ err(errors, 'supplier_phone') }}</div>
+    <div class="sm:col-span-2"><label class="label" for="note">{{ t("pos.note") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'note') }}" id="note" name="note" maxlength="300" value="{{ values.get('note') or '' }}">{{ err(errors, 'note') }}</div>
+  </section>
+  <section class="card space-y-3 p-6">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="font-semibold text-slate-900">{{ t("stockdoc.items") }}</h2>
+      <p class="text-sm font-semibold tabular-nums" x-show="total() > 0">{{ t("po.total") }}: <span x-text="rp(total())"></span></p>
+    </div>
+    <template x-for="(row, i) in rows" :key="row.key">
+      <div class="grid items-end gap-2 sm:grid-cols-[1fr_8rem_9rem_auto]">
+        <div><label class="label" :for="'p-' + row.key">{{ t("stock.product") }}</label>
+          <select class="input" :id="'p-' + row.key" name="product_ids" x-model="row.product_id" @change="fillCost(row)">
+            <option value="">—</option>
+            <template x-for="p in products" :key="p.id"><option :value="p.id" :selected="p.id === row.product_id" x-text="p.name + ' (' + p.unit + ')'"></option></template>
+          </select>
+          <p class="mt-1 text-xs text-slate-500" x-show="row.product_id" x-text="stockText(row.product_id)"></p></div>
+        <div><label class="label" :for="'q-' + row.key">{{ t("product.quantity") }}</label>
+          <input class="input text-right tabular-nums" :id="'q-' + row.key" name="quantities" inputmode="decimal" autocomplete="off" x-model="row.quantity"></div>
+        <div><label class="label" :for="'c-' + row.key">{{ t("po.unit_cost") }}</label>
+          <input class="input text-right tabular-nums" :id="'c-' + row.key" name="unit_costs" inputmode="numeric" autocomplete="off" x-model="row.unit_cost" placeholder="{{ t('common.optional') }}"></div>
+        <button type="button" class="btn-ghost px-3 text-rose-700" @click="rows.splice(i, 1)" aria-label="{{ t('product.remove_component') }}">{{ icon("x-mark") }}</button>
+      </div>
+    </template>
+    <button type="button" class="btn-secondary" @click="add()">{{ icon("plus") }}{{ t("stockdoc.add_line") }}</button>
+  </section>
+  <div class="flex justify-end gap-2">
+    <a href="{{ '/purchase-orders/' ~ po.id if po else '/purchase-orders' }}" class="btn-secondary">{{ t("common.cancel") }}</a>
+    <button class="btn-primary" data-busy="{{ t('common.saving') }}">{{ icon("check-circle") }}{{ t("po.save_draft") }}</button>
+  </div>
+</form>
+<script>
+  function poForm() {
+    const data = JSON.parse(document.getElementById('po-data').textContent);
+    const label = {{ t("po.stock_min")|tojson }};
+    const fmt = new Intl.NumberFormat('id-ID');
+    const qty = (v) => parseFloat(String(v || '').replace(',', '.')) || 0;
+    const money = (v) => parseInt(String(v || '').replace(/[^0-9]/g, ''), 10) || 0;
+    let n = 0;
+    const rows = data.rows.length ? data.rows : [{ product_id: '', quantity: '', unit_cost: '' }];
+    return {
+      products: data.products,
+      rows: rows.map((r) => ({ ...r, key: n++ })),
+      add() { this.rows.push({ product_id: '', quantity: '', unit_cost: '', key: n++ }); },
+      find(id) { return this.products.find((x) => x.id === id); },
+      fillCost(row) { const p = this.find(row.product_id); if (p && p.cost && !row.unit_cost) row.unit_cost = String(p.cost); },
+      stockText(id) { const p = this.find(id); return p ? label.replace('{stock}', +p.stock + ' ' + p.unit).replace('{min}', +p.min + ' ' + p.unit) : ''; },
+      total() { return this.rows.reduce((a, r) => a + Math.round(qty(r.quantity) * money(r.unit_cost)), 0); },
+      rp(v) { return 'Rp ' + fmt.format(v); },
+    };
+  }
+</script>
+{% endif %}
+{% endblock %}

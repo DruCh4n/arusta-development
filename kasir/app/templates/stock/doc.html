@@ -12,6 +12,7 @@
       <div><dt class="text-xs text-slate-500">{{ t("stockdoc.from") if doc.kind == "transfer" else t("menu.branch") }}</dt><dd class="font-medium">{{ branch.name }} ({{ branch.code }})</dd></div>
       {% if to_branch %}<div><dt class="text-xs text-slate-500">{{ t("stockdoc.to") }}</dt><dd class="font-medium">{{ to_branch.name }} ({{ to_branch.code }})</dd></div>{% endif %}
       {% if doc.supplier %}<div><dt class="text-xs text-slate-500">{{ t("stockdoc.supplier") }}</dt><dd class="font-medium">{{ doc.supplier }}</dd></div>{% endif %}
+      {% if doc.purchase_order_id %}<div><dt class="text-xs text-slate-500">{{ t("po.one") }}</dt><dd><a href="/purchase-orders/{{ doc.purchase_order_id }}" class="font-medium text-brand-700 hover:underline">{{ t("po.open_order") }}</a></dd></div>{% endif %}
       {% if doc.reason %}<div><dt class="text-xs text-slate-500">{{ t("stockdoc.reason") }}</dt><dd class="font-medium">{{ doc.reason }}</dd></div>{% endif %}
       {% if doc.note %}<div><dt class="text-xs text-slate-500">{{ t("pos.note") }}</dt><dd>{{ doc.note }}</dd></div>{% endif %}
     </dl>

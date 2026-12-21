@@ -33,6 +33,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #7 · Split payment in the POS | ✅ |
 | Next #8 · Cash in / out during a shift | ✅ |
 | Next #9 · Discount limits per role + manager PIN | ✅ |
+| Next #10 · Purchase orders to suppliers | ✅ |
 
 ## How it is put together
 
@@ -142,6 +143,12 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   lock that person for 15 minutes; no self-approval; a manager must work at that branch and be within their own
   limit) and keeps the approver on the sale. Offline sales cannot check a PIN, so they are saved and flagged; the PIN is
   never stored on the tablet. `/discounts` lists both kinds for owners/managers.
+- **Purchase orders (migration 0017).** Owners and managers write an order to a supplier for one branch (items,
+  quantities, expected prices, delivery date); "suggest" pre-fills items under their minimum stock (up to twice the
+  minimum, at the last price paid). Draft → sent (WhatsApp message or printout) → partly received / received, or
+  closed (rest never came) / cancelled (nothing came). Stock only goes up when goods are received: "Terima barang" opens
+  the normal receive form filled with what is still missing, so short deliveries are just a smaller number. Late
+  orders (past their date, still open) are flagged on the list.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

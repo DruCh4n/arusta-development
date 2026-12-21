@@ -14,11 +14,14 @@
 <script type="application/json" id="doc-data">{{ form_data|tojson }}</script>
 <form method="post" action="/stock/docs/new?kind={{ kind }}" class="max-w-4xl space-y-6" novalidate x-data="docForm()" data-confirm="{{ t('stockdoc.confirm') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if order %}<input type="hidden" name="purchase_order_id" value="{{ order.id }}">
+  <div class="rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">{{ icon("truck", "inline h-5 w-5") }}
+    {{ t("po.receiving_for") }} <a class="font-mono font-semibold underline" href="/purchase-orders/{{ order.id }}">{{ order.number }}</a> · {{ order.supplier }}. {{ t("po.receiving_help") }}</div>{% endif %}
   <section class="card grid gap-5 p-6 sm:grid-cols-2">
     <div><label class="label" for="branch_id">{{ t("stockdoc.from") if kind == "transfer" else t("menu.branch") }}</label>
-      <select class="{{ cls(errors, 'branch_id') }}" id="branch_id" name="branch_id" onchange="location.href = '/stock/docs/new?kind={{ kind }}&branch=' + this.value"{{ aria(errors, 'branch_id') }}>
+      <select class="{{ cls(errors, 'branch_id') }}" id="branch_id" name="branch_id"{{ " disabled" if order }} onchange="location.href = '/stock/docs/new?kind={{ kind }}&branch=' + this.value"{{ aria(errors, 'branch_id') }}>
         {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if b.id == branch.id }}>{{ b.name }} ({{ b.code }})</option>{% endfor %}
-      </select>{{ err(errors, 'branch_id') }}</div>
+      </select>{% if order %}<input type="hidden" name="branch_id" value="{{ order.branch_id }}">{% endif %}{{ err(errors, 'branch_id') }}</div>
     {% if kind == "transfer" %}
     <div><label class="label" for="to_branch_id">{{ t("stockdoc.to") }}</label>
       <select class="{{ cls(errors, 'to_branch_id') }}" id="to_branch_id" name="to_branch_id"{{ aria(errors, 'to_branch_id') }}>

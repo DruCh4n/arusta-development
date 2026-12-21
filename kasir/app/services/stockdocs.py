@@ -122,11 +122,18 @@ def create(db: Session, actor: Actor, kind: str, data: dict) -> StockDocument:
         errors["lines"] = "err.cart_too_big"
     if errors:
         raise Invalid(errors)
+    po = None
+    if kind == "receive" and str(data.get("purchase_order_id") or "").strip():
+        from . import purchasing  # goods arriving against a purchase order
+
+        po = purchasing.check_receivable(db, actor, data["purchase_order_id"], branch.id, [ln.product_id for ln in lines])
+        supplier = supplier or po.supplier
 
     number = db.scalar(text("select next_doc_number(:k, :b, now())"), {"k": kind, "b": branch.id})
     doc = StockDocument(company_id=actor.company_id, kind=kind, number=number, branch_id=branch.id,
                         to_branch_id=to_branch.id if to_branch else None, supplier=supplier if kind == "receive" else "",
-                        reason=reason if kind == "waste" else "", note=note, created_by=actor.id)
+                        reason=reason if kind == "waste" else "", note=note, created_by=actor.id,
+                        purchase_order_id=po.id if po else None)
     db.add(doc)
     db.flush()
     for ln in lines:
@@ -134,6 +141,8 @@ def create(db: Session, actor: Actor, kind: str, data: dict) -> StockDocument:
     db.add_all(lines)
     db.flush()
 
+    if po is not None:
+        purchasing.after_receive(db, actor, po)
     if kind == "receive":
         stock.post(db, actor, doc.company_id, branch.id, {ln.product_id: ln.quantity for ln in lines}, "receive", "stock_document", doc.id)
     elif kind == "waste":
@@ -146,7 +155,7 @@ def create(db: Session, actor: Actor, kind: str, data: dict) -> StockDocument:
 
     audit.record(db, actor, "create", "stock_document", doc.id, after={
         "number": number, "kind": kind, "branch": branch.code, "to_branch": to_branch.code if to_branch else None,
-        "supplier": doc.supplier, "reason": doc.reason, "note": note,
+        "supplier": doc.supplier, "reason": doc.reason, "note": note, "purchase_order": po.number if po else None,
         "lines": [{"product": tracked[ln.product_id].name,
                    **({"system": str(ln.system_qty), "counted": str(ln.counted_qty)} if kind == "count"
                       else {"qty": str(ln.quantity)})} for ln in lines]})

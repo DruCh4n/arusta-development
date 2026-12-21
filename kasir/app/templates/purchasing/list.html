@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state with context %}
+{% block title %}{{ t("po.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("po.title"), t("po.subtitle")) %}
+  <a href="/purchase-orders/new" class="btn-primary">{{ icon("plus") }}{{ t("po.new") }}</a>
+{% endcall %}
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  <a href="/purchase-orders" class="{{ 'chip-violet' if show != 'all' else 'chip-slate' }} min-h-[36px] px-3">{{ t("po.show_open") }} ({{ counts.open + counts.draft }})</a>
+  <a href="/purchase-orders?show=all" class="{{ 'chip-violet' if show == 'all' else 'chip-slate' }} min-h-[36px] px-3">{{ t("menu.all") }}</a>
+  {% if counts.late %}<span class="chip-rose min-h-[36px] px-3">{{ icon("clock", "inline h-4 w-4") }} {{ t("po.n_late", n=counts.late) }}</span>{% endif %}
+</div>
+{% if not rows %}
+  {{ empty_state("clipboard-document-list", t("po.none"), "/purchase-orders/new", t("po.new")) }}
+{% else %}
+<div class="card overflow-hidden max-sm:bg-transparent max-sm:shadow-none max-sm:ring-0">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("stockdoc.number") }}</th><th>{{ t("stockdoc.supplier") }}</th><th>{{ t("menu.branch") }}</th><th>{{ t("po.expected_on") }}</th><th>{{ t("po.status") }}</th><th class="text-right">{{ t("po.total") }}</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set po = r.po %}{% set late = r.late %}
+      <tr>
+        <td data-label="{{ t('stockdoc.number') }}"><a href="/purchase-orders/{{ po.id }}" class="font-mono font-semibold text-brand-700 hover:underline">{{ po.number }}</a></td>
+        <td data-label="{{ t('stockdoc.supplier') }}" class="font-medium">{{ po.supplier }}</td>
+        <td data-label="{{ t('menu.branch') }}" class="text-slate-600">{{ r.branch }}</td>
+        <td data-label="{{ t('po.expected_on') }}" class="whitespace-nowrap text-slate-600">{{ po.expected_on.strftime("%d-%m-%Y") if po.expected_on else "—" }}</td>
+        <td data-label="{{ t('po.status') }}">{% include "purchasing/_status.html" %}</td>
+        <td data-label="{{ t('po.total') }}" class="whitespace-nowrap text-right tabular-nums">{{ r.total|rupiah if r.total else "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}
