@@ -39,6 +39,17 @@
     <div class="max-w-xs"><label class="label" for="grace_minutes">{{ t("settings.grace") }}</label>
       <input class="{{ cls(errors, 'grace_minutes') }}" id="grace_minutes" name="grace_minutes" type="number" inputmode="numeric" min="0" max="120" value="{{ values.get('grace_minutes') if values.get('grace_minutes') is not none else 0 }}"{{ aria(errors, 'grace_minutes') }}>{{ err(errors, 'grace_minutes') }}</div>
   </section>
+  <section id="discount" class="card space-y-5 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("disc.limits") }}</h2>
+    <p class="text-sm text-slate-500">{{ t("disc.limits_help") }}</p>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {% for k in ("discount_limit_cashier", "discount_limit_manager") %}
+      <div><label class="label" for="{{ k }}">{{ t("disc." ~ k) }}</label>
+        <div class="relative"><input class="{{ cls(errors, k) }} pr-10 text-right tabular-nums" id="{{ k }}" name="{{ k }}" inputmode="decimal" autocomplete="off" value="{{ values.get(k)|pct|replace('%', '') if values.get(k) is not none else '' }}"{{ aria(errors, k) }}>
+          <span class="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-sm text-slate-500">%</span></div>{{ err(errors, k) }}</div>
+      {% endfor %}
+    </div>
+  </section>
   <section class="card space-y-5 p-6">
     <h2 class="font-semibold text-slate-900">{{ t("cash.title") }}</h2>
     <div class="max-w-xs"><label class="label" for="cash_out_limit_display">{{ t("cash.limit") }}</label>

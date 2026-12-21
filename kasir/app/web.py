@@ -102,6 +102,21 @@ def qty(v) -> str:
 
 env.filters["qty"] = qty
 env.filters["wib"] = wib
+
+
+def pct(v) -> str:
+    """10 → '10%', 12.50 → '12,5%' (Indonesian decimal comma)."""
+    from decimal import Decimal
+
+    try:
+        d = Decimal(str(v or 0).replace(",", ".")).normalize()
+    except ArithmeticError:
+        return str(v)
+    txt = format(d.quantize(Decimal(1)) if d == d.to_integral() else d, "f")
+    return txt.replace(".", ",") + "%"
+
+
+env.filters["pct"] = pct
 env.globals["icon"] = icon
 env.globals["asset"] = asset
 env.policies["json.dumps_kwargs"] = {"sort_keys": True, "ensure_ascii": False}

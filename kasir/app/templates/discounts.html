@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state %}
+{% block title %}{{ t("disc.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("disc.title"), t("disc.subtitle", cashier=limits.cashier|pct, manager=limits.manager|pct)) %}
+  {% if actor.has("owner") %}<a href="/settings#discount" class="btn-secondary">{{ icon("cog-6-tooth") }}{{ t("disc.set_limits") }}</a>{% endif %}
+{% endcall %}
+<form method="get" class="card mb-6 flex flex-wrap items-end gap-3 p-4">
+  <div><label class="label" for="start">{{ t("com.from") }}</label><input class="input" type="date" id="start" name="start" value="{{ start.isoformat() }}"></div>
+  <div><label class="label" for="end">{{ t("com.to") }}</label><input class="input" type="date" id="end" name="end" value="{{ end.isoformat() }}"></div>
+  <button class="btn-primary">{{ t("com.show") }}</button>
+  {% if errors %}<p class="field-error w-full">{{ t(errors.values()|first) }}</p>{% endif %}
+</form>
+{% if not rows %}
+  {{ empty_state("shield-check", t("disc.none")) }}
+{% else %}
+<div class="card overflow-hidden">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("sale.receipt_no") }}</th><th>{{ t("sale.time") }}</th><th>{{ t("sale.cashier") }}</th><th>{{ t("disc.approved_by") }}</th><th class="text-right">{{ t("disc.discount") }}</th><th class="text-right">{{ t("pos.total") }}</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td data-label="{{ t('sale.receipt_no') }}"><a href="/sales/{{ r.sale.id }}" class="font-mono font-medium text-slate-900 hover:text-brand-700">{{ r.sale.receipt_no }}</a>{% if r.sale.status == "void" %} <span class="chip-slate">{{ t("sale.void") }}</span>{% endif %}</td>
+        <td data-label="{{ t('sale.time') }}" class="whitespace-nowrap text-slate-600">{{ r.sale.sold_at|wib }} · {{ r.branch }}</td>
+        <td data-label="{{ t('sale.cashier') }}">{{ r.cashier }}</td>
+        <td data-label="{{ t('disc.approved_by') }}">{% if r.approver %}<span class="chip-emerald">{{ icon("shield-check", "inline h-4 w-4") }} {{ r.approver }}</span>{% else %}<span class="chip-amber">{{ icon("shield-exclamation", "inline h-4 w-4") }} {{ t("disc.offline") }}</span>{% endif %}</td>
+        <td data-label="{{ t('disc.discount') }}" class="whitespace-nowrap text-right tabular-nums">{{ r.discount|rupiah }} <span class="text-slate-500">({{ r.pct|pct }})</span></td>
+        <td data-label="{{ t('pos.total') }}" class="whitespace-nowrap text-right font-semibold tabular-nums">{{ r.sale.total|rupiah }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+<p class="mt-6 text-xs text-slate-500">{{ t("disc.help") }}</p>
+{% endblock %}

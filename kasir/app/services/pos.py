@@ -16,7 +16,7 @@ from ..actor import Actor, Forbidden, Invalid, NotFound
 from ..clock import WIB
 from ..models import (Branch, BranchProduct, Company, Payment, Product, Sale, SaleLine, SaleReturn, Shift, StockMovement,
                       User)
-from . import audit, catalog, shifts, stock
+from . import audit, catalog, discounts, shifts, stock
 
 METHODS = shifts.METHODS
 MAX_LINES = 100
@@ -250,6 +250,9 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
         raise Invalid(errors)
 
     company = db.get(Company, actor.company_id)
+    line_disc = sum(ln.discount for ln in lines)
+    approved_by, over_limit = discounts.check(db, actor, company, branch_id, subtotal + line_disc,
+                                              line_disc + order_discount, payload.get("approval"), offline)
     tax_mode, tax_rate, tax_name = company.tax_mode, company.tax_rate, company.tax_name
     if offline:
         # Use the tax the tablet showed the customer; flag it if it is not today's tax.
@@ -293,7 +296,8 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
     sale = Sale(id=sale_id, company_id=actor.company_id, branch_id=branch_id, shift_id=shift.id, cashier_id=actor.id,
                 receipt_no=receipt_no, subtotal=subtotal, order_discount=order_discount, tax=t.tax, total=t.total,
                 paid=amount, change_given=change, balance=t.total - amount, tax_mode=tax_mode, tax_rate=tax_rate,
-                tax_name=tax_name, note=note, offline=offline, offline_ref=offline_ref, price_mismatch=mismatch)
+                tax_name=tax_name, note=note, offline=offline, offline_ref=offline_ref, price_mismatch=mismatch,
+                discount_approved_by=approved_by, discount_over_limit=over_limit)
     if sold_at is not None:
         sale.sold_at = sold_at
     try:
@@ -309,6 +313,10 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
     db.flush()
     used = stock.usage(db, [(ln.product_id, ln.quantity) for ln in lines])
     stock.post(db, actor, actor.company_id, branch_id, {k: -v for k, v in used.items()}, "sale", "sale", sale_id)
+    if approved_by is not None:
+        audit.record(db, actor, "discount_approved", "sale", sale_id,
+                     after={"receipt_no": receipt_no, "approved_by": str(approved_by),
+                            "discount": line_disc + order_discount})
     db.refresh(sale)
     return sale, True
 

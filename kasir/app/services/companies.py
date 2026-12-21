@@ -59,7 +59,7 @@ def create_company(db: Session, actor: Actor | None, *, name: str, code: str, ow
     return cid
 
 
-SETTINGS_FIELDS = ("tax_mode", "tax_rate", "tax_name", "grace_minutes", "cash_out_limit", "feature_optical", "receipt_header", "receipt_footer")
+SETTINGS_FIELDS = ("tax_mode", "tax_rate", "tax_name", "grace_minutes", "cash_out_limit", "discount_limit_cashier", "discount_limit_manager", "feature_optical", "receipt_header", "receipt_footer")
 
 
 def update_settings(db: Session, actor: Actor, data: dict) -> Company:
@@ -97,6 +97,11 @@ def update_settings(db: Session, actor: Actor, data: dict) -> Company:
 
     limit = parse_rupiah(data.get("cash_out_limit") if data.get("cash_out_limit") not in (None, "") else c.cash_out_limit,
                          "cash_out_limit", errors)
+    from .discounts import clean_limits
+
+    dl = {k: data.get(k) if data.get(k) not in (None, "") else getattr(c, k)
+          for k in ("discount_limit_cashier", "discount_limit_manager")}
+    lim_cashier, lim_manager = clean_limits(dl, errors)
     header, footer = (data.get("receipt_header") or "").strip(), (data.get("receipt_footer") or "").strip()
     if len(header) > 300:
         errors["receipt_header"] = "err.too_long"
@@ -108,6 +113,7 @@ def update_settings(db: Session, actor: Actor, data: dict) -> Company:
     c.tax_mode, c.tax_rate, c.tax_name = mode, rate if mode != "none" else Decimal("0"), name if mode != "none" else ""
     c.grace_minutes, c.feature_optical = grace, bool(data.get("feature_optical"))
     c.cash_out_limit = limit
+    c.discount_limit_cashier, c.discount_limit_manager = lim_cashier, lim_manager
     c.receipt_header, c.receipt_footer = header, footer
     db.flush()
     after = audit.snapshot(c, SETTINGS_FIELDS)

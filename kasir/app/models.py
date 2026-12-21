@@ -24,6 +24,8 @@ class Company(Base):
     tax_name: Mapped[str] = mapped_column(default="")
     grace_minutes: Mapped[int] = mapped_column(default=10)
     cash_out_limit: Mapped[int] = mapped_column(BigInteger, default=500000)
+    discount_limit_cashier: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal(10))
+    discount_limit_manager: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal(50))
     feature_optical: Mapped[bool] = mapped_column(default=False)
     receipt_header: Mapped[str] = mapped_column(Text, default="")
     receipt_footer: Mapped[str] = mapped_column(Text, default="")
@@ -227,6 +229,8 @@ class Sale(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     offline: Mapped[bool] = mapped_column(default=False)
     price_mismatch: Mapped[bool] = mapped_column(default=False)
+    discount_approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    discount_over_limit: Mapped[bool] = mapped_column(default=False)
     offline_ref: Mapped[str | None]
     void_reason: Mapped[str | None]
     voided_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))

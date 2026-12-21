@@ -29,7 +29,7 @@ from .config import settings
 from .db import SessionLocal, set_company
 from .models import (AttendanceLog, Branch, Customer, OpticalOrder, OpticalRemake, OpticalRemakeLine, Payment, Prescription, Product, Sale, SaleLine, Schedule,
                      Shift, StockDocument, StockDocumentLine, StockMovement, User)
-from .services import branches, catalog, companies, optical, returns, shifts, users
+from .services import branches, catalog, companies, optical, pos, returns, shifts, users
 
 PASSWORD = "demo12345"
 PIN = "123456"
@@ -425,7 +425,8 @@ def seed_kopi(days: int, code: str = CODES["kopi"], seed: int = 7) -> uuid.UUID 
         # BSD sells croissants a little dearer
         catalog.save_branch_settings(db, owner, croissant.id, {f"seen_{bsd}": "1", f"avail_{bsd}": "on", f"price_{bsd}": "24000"})
         prices = {bsd: {croissant.id: 24000}}
-        mgr1 = _user(db, owner, "Rudi Hartono", "manager", [sdr, kmg], email=f"manager@{code.replace('-', '')}.test")
+        mgr1 = _user(db, owner, "Rudi Hartono", "manager", [sdr, kmg], email=f"manager@{code.replace('-', '')}.test",
+                     username="manajer1")  # also has a PIN, to approve big discounts on the cashier screen
         mgr2 = _user(db, owner, "Maya Sari", "manager", [bsd], email=f"manager2@{code.replace('-', '')}.test")
         cashiers = {b: _user(db, owner, n, "cashier", [b], username=u)
                     for b, n, u in ((sdr, "Sari Wulandari", "kasir1"), (kmg, "Dimas Putra", "kasir2"), (bsd, "Lina Kusuma", "kasir3"))}
@@ -510,7 +511,22 @@ def seed_kopi(days: int, code: str = CODES["kopi"], seed: int = 7) -> uuid.UUID 
         db.commit()
         _demo_returns(db, owner, now)
         _demo_cash(db, owner)
+        _demo_discounts(db, cid, cashiers[sdr], sdr)
     return cid
+
+
+def _demo_discounts(db: Session, cid, cashier_id, branch_id) -> None:
+    """Two sales today with a discount above the cashier's 10% limit, approved by manajer1's PIN."""
+    who = Actor(kind="user", id=cashier_id, name="Sari Wulandari", role="cashier", company_id=cid, branch_ids={branch_id})
+    menu = db.execute(text("select id, price from products where price >= 20000 and active and variant_of is null "
+                           "and not exists (select 1 from products v where v.variant_of = products.id) "
+                           "order by price limit 2")).all()
+    for (pid, price), (qty, note) in zip(menu, ((3, "Pelanggan tetap, diskon 20%"), (2, "Kompensasi pesanan telat"))):
+        gross = int(price) * qty
+        pos.create_sale(db, who, {"id": str(uuid.uuid4()), "note": note, "order_discount": str(gross // 5),
+                                  "lines": [{"product_id": str(pid), "quantity": qty}], "payment": {"method": "qris"},
+                                  "approval": {"username": "manajer1", "pin": PIN}})
+    db.commit()
 
 
 def _demo_cash(db: Session, owner: Actor) -> None:
@@ -843,6 +859,7 @@ def logins(suffix: str = "") -> list[tuple[str, str, str]]:
         ("Admin platform", ADMIN_EMAIL, PASSWORD),
         ("Kopi Demo · pemilik", f"owner@{kk}.test", PASSWORD),
         ("Kopi Demo · manajer", f"manager@{kk}.test", PASSWORD),
+        ("Kopi Demo · manajer (PIN, setujui diskon)", f"kode {k} · manajer1", PIN),
         ("Kopi Demo · kasir (PIN)", f"kode {k} · kasir1", PIN),
         ("Kopi Demo · barista (PIN)", f"kode {k} · barista1", PIN),
         ("Optik Demo · pemilik", f"owner@{oo}.test", PASSWORD),

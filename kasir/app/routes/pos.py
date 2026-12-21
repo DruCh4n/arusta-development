@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, Response
 from ..actor import Invalid
 from ..clock import today_wib
 from ..models import Company, CompanyImage
-from ..services import branches, catalog, pos, returns, shifts
+from ..services import branches, catalog, discounts, pos, returns, shifts
 from ..web import Ctx, form_dict, redirect, render, user_ctx
 
 router = APIRouter()
@@ -34,6 +34,8 @@ def pos_page(ctx: Ctx = Depends(user_ctx)):
                 "label": pos.taxmod.label(c.tax_name, c.tax_rate)},
         "qris": f"/qris?v={c.qris_version}" if c.qris_version else "",
         "shift": str(shift.id),
+        # Above this discount (in percent) the sale needs an owner/manager PIN; null = no limit (owners).
+        "discount_limit": (lambda v: None if v is None else str(v))(discounts.limit_for(c, ctx.actor.role)),
         # For sales made offline: the temporary number and a receipt printed on the tablet.
         "branch": {"code": branch.code, "name": branch.name, "address": branch.address or ""},
         "receipt": {"store": c.name, "header": c.receipt_header, "footer": c.receipt_footer, "cashier": ctx.actor.name},

@@ -89,6 +89,7 @@ Open **Safari** or **Chrome** and go to **http://localhost:8000**
 | Kopi Demo — owner | `owner@kopidemo.test` | `demo12345` |
 | Kopi Demo — manager | `manager@kopidemo.test` | `demo12345` |
 | Kopi Demo — cashier | **PIN** tab: company `kopi-demo`, user `kasir1` | `123456` |
+| Kopi Demo — manager PIN (approves big discounts) | user `manajer1` | `123456` |
 | Kopi Demo — barista (attendance) | **PIN** tab: company `kopi-demo`, user `barista1` | `123456` |
 | Optik Demo — owner | `owner@optikdemo.test` | `demo12345` |
 | Optik Demo — cashier | **PIN** tab: company `optik-demo`, user `kasir1` | `123456` |

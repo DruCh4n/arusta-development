@@ -10,7 +10,7 @@
   "clear_confirm": t("pos.clear_confirm"), "exact": t("pos.exact"), "qris_paid": t("pos.qris_paid"),
   "confirm": t("pos.confirm"), "included": t("pos.included"), "qty": t("product.quantity"),
   "printer_fail": t("receipt.printer_fail"), "storage_fail": t("pos.storage_fail"),
-  "offline_note": t("receipt.offline_note"), "split_amount": t("pos.split_amount"), "remove": t("pos.split_remove"),
+  "offline_note": t("receipt.offline_note"), "split_amount": t("pos.split_amount"), "over_limit": t("disc.over_limit"), "remove": t("pos.split_remove"),
   "methods": {"cash": t("pay.cash"), "qris": t("pay.qris"), "transfer": t("pay.transfer"), "card": t("pay.card")},
 }|tojson }}</script>
 <div x-data="posScreen()" x-init="init()" class="flex h-[calc(100dvh-3.5rem)] md:h-dvh" @keydown.window.escape="payOpen = false">
@@ -230,6 +230,16 @@
         <label class="label" for="reference">{{ t("pos.reference") }}</label>
         <input class="input" id="reference" maxlength="60" x-model="reference" autocomplete="off">
         <p class="mt-1 text-xs text-slate-500">{{ t("pos.reference_help") }}</p>
+      </div>
+      <div class="mt-5 space-y-3 rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200" x-show="overLimit()">
+        <p class="flex items-start gap-2 text-sm font-medium text-amber-900">{{ icon("shield-exclamation", "h-5 w-5 shrink-0") }}
+          <span x-text="text.over_limit.replace('{pct}', String(discountPct()).replace('.', ',')).replace('{limit}', String(parseFloat(data.discount_limit)).replace('.', ','))"></span></p>
+        <template x-if="needsApproval()"><div class="grid grid-cols-2 gap-2">
+          <div><label class="label" for="ap-user">{{ t("disc.ap_user") }}</label><input class="input" id="ap-user" x-model="apUser" autocomplete="off" autocapitalize="none"></div>
+          <div><label class="label" for="ap-pin">{{ t("disc.ap_pin") }}</label><input class="input tracking-widest" id="ap-pin" type="password" inputmode="numeric" maxlength="12" x-model="apPin" autocomplete="off"></div>
+        </div></template>
+        <p class="text-xs text-amber-800" x-show="!needsApproval()">{{ t("disc.offline_flag") }}</p>
+        <p class="text-sm font-medium text-rose-700" x-show="apError" x-text="apError" role="alert"></p>
       </div>
       <p class="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800" x-show="error" x-text="error" role="alert"></p>
       <div class="mt-6 grid grid-cols-2 gap-2">

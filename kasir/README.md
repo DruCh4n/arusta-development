@@ -32,6 +32,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #6 · Returns / refunds (partial) | ✅ |
 | Next #7 · Split payment in the POS | ✅ |
 | Next #8 · Cash in / out during a shift | ✅ |
+| Next #9 · Discount limits per role + manager PIN | ✅ |
 
 ## How it is put together
 
@@ -135,6 +136,12 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   takes it away, so the closing count still matches. Entries can't be edited or deleted (add an opposite entry to fix a
   mistake). A cash out above the company's limit (Settings, default Rp 500.000) needs an owner or manager, and never
   more than the drawer holds. Each entry is in the shift history and the audit log.
+- **Discount limits (migration 0016).** A sale's discount (item discounts + order discount, as a share of the price
+  before discounts) may be up to 10% for cashiers and 50% for managers (owner changes both in Settings; owners have no
+  limit). Above it, the pay screen asks an owner/manager for their username and PIN; the server checks it (5 wrong PINs
+  lock that person for 15 minutes; no self-approval; a manager must work at that branch and be within their own
+  limit) and keeps the approver on the sale. Offline sales cannot check a PIN, so they are saved and flagged; the PIN is
+  never stored on the tablet. `/discounts` lists both kinds for owners/managers.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

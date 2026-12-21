@@ -15,7 +15,7 @@ function posScreen() {
 
   return {
     data, text, q: '', cat: '', cart: [], orderDiscount: 0, note: '', sheet: false,
-    payOpen: false, method: 'cash', tendered: 0, reference: '', parts: [], splitOpen: false, partAmount: 0, busy: false, error: '', done: null, saleId: null,
+    payOpen: false, method: 'cash', tendered: 0, reference: '', parts: [], splitOpen: false, partAmount: 0, apUser: '', apPin: '', apError: '', busy: false, error: '', done: null, saleId: null,
 
     init() {
       try {
@@ -95,6 +95,14 @@ function posScreen() {
     gross(l) { return rhu(l.price * l.qty); },
     lineTotal(l) { return this.gross(l) - Math.min(l.discount, this.gross(l)); },
     subtotal() { return this.cart.reduce((a, l) => a + this.lineTotal(l), 0); },
+    // Discount limit for this cashier's role: above it an owner/manager types their PIN (checked by the server).
+    discountPct() {
+      const gross = this.cart.reduce((a, l) => a + this.gross(l), 0);
+      const disc = gross - this.subtotal() + Math.min(this.orderDiscount, this.subtotal());
+      return gross ? Math.round(disc * 10000 / gross) / 100 : 0;
+    },
+    overLimit() { return this.data.discount_limit !== null && this.discountPct() > parseFloat(this.data.discount_limit); },
+    needsApproval() { return this.overLimit() && navigator.onLine !== false; },
     totals() {
       const base = this.subtotal() - Math.min(this.orderDiscount, this.subtotal());
       const r = parseFloat(this.data.tax.rate) || 0;
@@ -127,10 +135,11 @@ function posScreen() {
     },
     openPay() {
       this.error = ''; this.tendered = 0; this.reference = ''; this.parts = []; this.splitOpen = false; this.partAmount = 0;
-      this.method = 'cash'; this.payOpen = true; this.sheet = false;
+      this.method = 'cash'; this.payOpen = true; this.sheet = false; this.apUser = ''; this.apPin = ''; this.apError = '';
     },
     canPay() {
       if (!this.cart.length) return false;
+      if (this.needsApproval() && !(this.apUser.trim() && this.apPin.trim())) return false;
       if (this.method === 'cash' && this.hasCash()) return false;
       if (this.method === 'cash') return this.tendered >= this.due();
       if (this.method === 'transfer' || this.method === 'card') return this.reference.trim().length > 0;
@@ -139,7 +148,7 @@ function posScreen() {
 
     async submit() {
       if (this.busy || !this.canPay()) return;
-      this.busy = true; this.error = '';
+      this.busy = true; this.error = ''; this.apError = '';
       this.saleId = this.saleId || uuid();  // kept until it succeeds, so a retry never makes a second sale
       this.save();
       const body = {
@@ -148,6 +157,7 @@ function posScreen() {
         payments: [...this.parts, { method: this.method, amount: this.due(), tendered: this.method === 'cash' ? this.tendered : null, reference: this.reference.trim() }],
       };
       if (this.totals().total === 0) body.payments = [];
+      if (this.overLimit() && this.apUser.trim()) body.approval = { username: this.apUser.trim(), pin: this.apPin.trim() };
       if (navigator.onLine === false) { await this.saveOffline(body); this.busy = false; return; }
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 10000);  // a hanging connection counts as offline
@@ -165,7 +175,9 @@ function posScreen() {
         } else if (r.status === 401 || r.redirected) {
           this.error = 'Login?';
         } else {
-          this.error = Object.values(res.errors || {}).join(' ') || ('Error ' + r.status);
+          const errs = res.errors || {};
+          if (errs.approval) { this.apError = errs.approval; this.apPin = ''; delete errs.approval; }
+          this.error = Object.values(errs).join(' ') || (this.apError ? '' : 'Error ' + r.status);
         }
       } catch (e) {
         // No answer: maybe the sale reached the server, maybe not. The outbox resends it with the same id,
@@ -178,6 +190,7 @@ function posScreen() {
     },
 
     async saveOffline(body) {
+      delete body.approval;  // a PIN is never stored on the tablet; the server flags the sale instead
       const now = new Date();
       const p2 = (n) => String(n).padStart(2, '0');
       const ymd = now.getFullYear() + p2(now.getMonth() + 1) + p2(now.getDate());
