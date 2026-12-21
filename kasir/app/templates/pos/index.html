@@ -10,7 +10,7 @@
   "clear_confirm": t("pos.clear_confirm"), "exact": t("pos.exact"), "qris_paid": t("pos.qris_paid"),
   "confirm": t("pos.confirm"), "included": t("pos.included"), "qty": t("product.quantity"),
   "printer_fail": t("receipt.printer_fail"), "storage_fail": t("pos.storage_fail"),
-  "offline_note": t("receipt.offline_note"),
+  "offline_note": t("receipt.offline_note"), "split_amount": t("pos.split_amount"), "remove": t("pos.split_remove"),
   "methods": {"cash": t("pay.cash"), "qris": t("pay.qris"), "transfer": t("pay.transfer"), "card": t("pay.card")},
 }|tojson }}</script>
 <div x-data="posScreen()" x-init="init()" class="flex h-[calc(100dvh-3.5rem)] md:h-dvh" @keydown.window.escape="payOpen = false">
@@ -183,24 +183,45 @@
         <h2 id="pay-title" class="text-lg font-bold text-slate-900">{{ t("pos.pay") }}</h2>
         <p class="text-2xl font-bold tabular-nums text-brand-700" x-text="rp(totals().total)"></p>
       </div>
+      <div class="mb-4 space-y-2" x-show="parts.length">
+        <template x-for="(p, i) in parts" :key="i">
+          <div class="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm ring-1 ring-slate-200">
+            <span><strong x-text="text.methods[p.method]"></strong><span class="text-slate-500" x-show="p.reference" x-text="' · ' + p.reference"></span></span>
+            <span class="flex items-center gap-2"><span class="font-semibold tabular-nums" x-text="rp(p.amount)"></span>
+              <button type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-200" @click="removePart(i)" :aria-label="text.remove">{{ icon("x-mark", "h-5 w-5") }}</button></span>
+          </div>
+        </template>
+        <p class="flex justify-between rounded-xl bg-brand-50 px-3 py-2 font-bold tabular-nums text-brand-800"><span>{{ t("pos.remaining") }}</span><span x-text="rp(due())"></span></p>
+      </div>
       <div class="grid grid-cols-4 gap-2" role="radiogroup" aria-label="{{ t('pos.method') }}">
         {% for m, ic in (("cash", "banknotes"), ("qris", "qr-code"), ("transfer", "building-library"), ("card", "credit-card")) %}
-        <button type="button" role="radio" class="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold ring-1 ring-slate-200"
-                :class="method === '{{ m }}' ? 'bg-brand-50 text-brand-700 ring-2 ring-brand-500' : 'text-slate-700'" :aria-checked="method === '{{ m }}'" @click="method = '{{ m }}'">
+        <button type="button" role="radio" class="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold ring-1 ring-slate-200 disabled:opacity-40"
+                :class="method === '{{ m }}' ? 'bg-brand-50 text-brand-700 ring-2 ring-brand-500' : 'text-slate-700'" :aria-checked="method === '{{ m }}'" @click="pick('{{ m }}')"{% if m == "cash" %} :disabled="hasCash()"{% endif %}>
           {{ icon(ic, "h-6 w-6") }}<span>{% if m == "cash" %}{{ t("pay.cash") }}{% elif m == "qris" %}{{ t("pay.qris") }}{% elif m == "transfer" %}{{ t("pay.transfer") }}{% else %}{{ t("pay.card") }}{% endif %}</span></button>
         {% endfor %}
       </div>
-      <div class="mt-5 space-y-3" x-show="method === 'cash'">
+      <div class="mt-4" x-show="totals().total > 0 && parts.length < 3">
+        <button type="button" class="text-sm font-semibold text-brand-700 underline-offset-2 hover:underline" x-show="!splitOpen" @click="splitOpen = true; partAmount = 0">{{ icon("plus", "inline h-4 w-4") }} {{ t("pos.split") }}</button>
+        <div class="space-y-2 rounded-xl p-3 ring-1 ring-brand-200" x-show="splitOpen">
+          <label class="label" for="part-amount"><span x-text="text.split_amount.replace('{m}', text.methods[method])"></span></label>
+          <div class="flex gap-2"><div class="relative flex-1"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-500">Rp</span>
+            <input class="input pl-10 text-right tabular-nums" id="part-amount" inputmode="numeric" autocomplete="off" :value="dots(partAmount)" @input="partAmount = num($event.target.value); $event.target.value = dots(partAmount)"></div>
+            <button type="button" class="btn-primary" @click="addPart()" :disabled="!canAddPart()">{{ t("pos.split_add") }}</button></div>
+          <p class="text-xs text-slate-500">{{ t("pos.split_help") }}</p>
+        </div>
+      </div>
+      <div class="mt-5 space-y-3" x-show="method === 'cash' && !splitOpen">
         <label class="label" for="tendered">{{ t("pos.tendered") }}</label>
         <div class="relative"><span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-slate-500">Rp</span>
           <input class="input pl-10 text-right text-xl tabular-nums" id="tendered" inputmode="numeric" autocomplete="off" :value="dots(tendered)" @input="tendered = num($event.target.value); $event.target.value = dots(tendered)"></div>
         <div class="flex flex-wrap gap-2">
-          <template x-for="v in quick()" :key="v"><button type="button" class="btn-secondary min-h-[44px] px-3 tabular-nums" @click="tendered = v" x-text="v === totals().total ? text.exact : rp(v)"></button></template>
+          <template x-for="v in quick()" :key="v"><button type="button" class="btn-secondary min-h-[44px] px-3 tabular-nums" @click="tendered = v" x-text="v === due() ? text.exact : rp(v)"></button></template>
         </div>
-        <p class="flex justify-between rounded-xl px-4 py-3 text-lg font-bold tabular-nums" :class="tendered >= totals().total ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'">
-          <span>{{ t("pos.change") }}</span><span x-text="tendered >= totals().total ? rp(tendered - totals().total) : '—'"></span></p>
+        <p class="flex justify-between rounded-xl px-4 py-3 text-lg font-bold tabular-nums" :class="tendered >= due() ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'">
+          <span>{{ t("pos.change") }}</span><span x-text="tendered >= due() ? rp(tendered - due()) : '—'"></span></p>
       </div>
       <div class="mt-5 text-center" x-show="method === 'qris'">
+        <p class="mb-2 text-lg font-bold tabular-nums" x-show="parts.length" x-text="rp(due())"></p>
         <template x-if="data.qris"><img :src="data.qris" alt="QRIS" class="mx-auto max-h-72 rounded-xl ring-1 ring-slate-200"></template>
         <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-800" x-show="!data.qris">{{ t("pos.no_qris") }}</p>
         <p class="mt-3 text-sm text-slate-600">{{ t("pos.qris_help") }}</p>
@@ -213,7 +234,7 @@
       <p class="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800" x-show="error" x-text="error" role="alert"></p>
       <div class="mt-6 grid grid-cols-2 gap-2">
         <button type="button" class="btn-secondary min-h-[52px]" @click="payOpen = false" :disabled="busy">{{ t("common.cancel") }}</button>
-        <button type="button" class="btn-primary min-h-[52px] text-base" @click="submit()" :disabled="busy || !canPay()">
+        <button type="button" class="btn-primary min-h-[52px] text-base" @click="submit()" :disabled="busy || splitOpen || !canPay()">
           <span x-show="!busy">{{ icon("check-circle", "h-6 w-6") }}</span><span x-text="busy ? text.saving : (method === 'qris' ? text.qris_paid : text.confirm)"></span></button>
       </div>
     </div>

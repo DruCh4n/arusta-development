@@ -1070,5 +1070,15 @@
   "err.return_too_many": "Jumlah retur tidak boleh melebihi sisa di penjualan.",
   "err.return_nothing": "Isi jumlah untuk minimal satu barang.",
   "err.return_shift": "Refund tunai butuh shift Anda yang buka di cabang ini. Buka shift atau pilih cara lain.",
-  "err.void_has_returns": "Penjualan ini sudah ada retur, jadi tidak bisa dibatalkan."
+  "err.void_has_returns": "Penjualan ini sudah ada retur, jadi tidak bisa dibatalkan.",
+  "pos.split": "Bayar sebagian (bagi pembayaran)",
+  "pos.split_amount": "Jumlah dibayar lewat {m}",
+  "pos.split_add": "Tambah",
+  "pos.split_help": "Pilih cara bayar di atas, isi jumlah yang dibayar dengan cara itu, lalu Tambah. Cara terakhir membayar sisanya.",
+  "pos.remaining": "Sisa bayar",
+  "err.split": "Bagian pembayaran tidak valid (1–4 bagian).",
+  "err.split_amount": "Tiap bagian pembayaran harus lebih dari Rp 0.",
+  "err.split_cash": "Hanya satu bagian yang boleh dibayar tunai.",
+  "err.split_sum": "Jumlah semua bagian harus sama persis dengan total.",
+  "pos.split_remove": "Hapus bagian ini"
 }

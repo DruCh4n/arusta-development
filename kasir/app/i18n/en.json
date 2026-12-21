@@ -1070,5 +1070,15 @@
   "err.return_too_many": "You cannot return more than what is left on the sale.",
   "err.return_nothing": "Enter a quantity for at least one item.",
   "err.return_shift": "A cash refund needs your open shift at this branch. Open a shift or choose another method.",
-  "err.void_has_returns": "This sale already has a return, so it cannot be voided."
+  "err.void_has_returns": "This sale already has a return, so it cannot be voided.",
+  "pos.split": "Split payment (pay part with this method)",
+  "pos.split_amount": "Amount paid by {m}",
+  "pos.split_add": "Add",
+  "pos.split_help": "Pick the method above, enter the part paid with it, then Add. The last method pays the rest.",
+  "pos.remaining": "Still to pay",
+  "err.split": "Payment parts are not valid (1–4 parts).",
+  "err.split_amount": "Each payment part must be more than Rp 0.",
+  "err.split_cash": "Only one part can be paid in cash.",
+  "err.split_sum": "The payment parts must add up to the total exactly.",
+  "pos.split_remove": "Remove this part"
 }

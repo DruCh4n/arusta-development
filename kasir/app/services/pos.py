@@ -116,10 +116,36 @@ def _payment_fields(pay: dict, amount: int, errors: dict) -> tuple[str | None, s
     return method, reference, tendered
 
 
+MAX_PARTS = 4
+
+
+def _split(parts, total: int, errors: dict) -> list[tuple[str, int, str, int | None]]:
+    """Split payment: [{method, amount, tendered, reference}] that together pay exactly `total`.
+    At most MAX_PARTS parts and one cash part; only the cash part may be tendered above its amount (the change)."""
+    if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_PARTS or not all(isinstance(p, dict) for p in parts):
+        raise Invalid({"payment": "err.split"})
+    out = []
+    for i, p in enumerate(parts):
+        amt = _money(p.get("amount"), "payment", errors)
+        if amt <= 0:
+            errors["payment"] = "err.split_amount"
+            continue
+        method, reference, tendered = _payment_fields(p, amt, errors)
+        out.append((method, amt, reference, tendered))
+    if errors:
+        raise Invalid(errors)
+    if sum(1 for m, *_ in out if m == "cash") > 1:
+        raise Invalid({"payment": "err.split_cash"})
+    if sum(a for _, a, _, _ in out) != total:
+        raise Invalid({"payment": "err.split_sum"})
+    return out
+
+
 def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False) -> tuple[Sale, bool]:
     """Returns (sale, created). payload:
     {id, lines: [{product_id, quantity, discount}], order_discount, note,
-     payment: {method, tendered, reference}}. Online, prices sent by the tablet are ignored.
+     payment: {method, tendered, reference}} or, to split it, payments: [{method, amount, tendered, reference}, ...]
+    adding up to the total (see _split). Online, prices sent by the tablet are ignored.
 
     Offline sales (synced later from the tablet's outbox) add: offline: true, shift_id, sold_at (tablet time),
     offline_ref (temporary receipt number), lines[].unit_price, totals {tax, total} and tax {mode, rate, name}.
@@ -254,10 +280,14 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
             errors["amount"] = "err.dp_too_big"
         if errors:
             raise Invalid(errors)
-    method, reference, tendered = _payment_fields(pay, amount, errors)
-    if errors:
-        raise Invalid(errors)
-    change = (tendered - amount) if tendered is not None else 0
+    if not deposit and payload.get("payments") is not None and t.total > 0:
+        parts = _split(payload.get("payments"), t.total, errors)
+    else:
+        method, reference, tendered = _payment_fields(pay, amount, errors)
+        if errors:
+            raise Invalid(errors)
+        parts = [(method, amount, reference, tendered)] if amount > 0 else []
+    change = sum((td - a) for _, a, _, td in parts if td is not None)
 
     receipt_no = db.scalar(text("select next_receipt_number(:b, coalesce(:at, now()))"), {"b": branch_id, "at": sold_at})
     sale = Sale(id=sale_id, company_id=actor.company_id, branch_id=branch_id, shift_id=shift.id, cashier_id=actor.id,
@@ -273,9 +303,9 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
     except IntegrityError:
         raise Invalid({"id": "err.sale_id"}) from None  # same id in another company (or a race): never merge
     db.add_all(lines)
-    if amount > 0:
-        db.add(Payment(company_id=actor.company_id, sale_id=sale_id, shift_id=shift.id, method=method, amount=amount,
-                       tendered=tendered, reference=reference, created_by=actor.id))
+    for method, part, reference, tendered in parts:  # clock_timestamp keeps the parts in the order they were taken
+        db.add(Payment(company_id=actor.company_id, sale_id=sale_id, shift_id=shift.id, method=method, amount=part,
+                       tendered=tendered, reference=reference, created_by=actor.id, created_at=func.clock_timestamp()))
     db.flush()
     used = stock.usage(db, [(ln.product_id, ln.quantity) for ln in lines])
     stock.post(db, actor, actor.company_id, branch_id, {k: -v for k, v in used.items()}, "sale", "sale", sale_id)

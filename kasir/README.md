@@ -30,6 +30,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #4 · WhatsApp reminders: yearly eye check, contact-lens rebuy | ✅ |
 | Next #5 · Staff commission per sale | ✅ |
 | Next #6 · Returns / refunds (partial) | ✅ |
+| Next #7 · Split payment in the POS | ✅ |
 
 ## How it is put together
 
@@ -124,6 +125,10 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   refund comes out of the refunder's open shift at that branch so the drawer count still matches; transfer/QRIS/card
   refunds keep a reference. Reports and commission go down on the day of the return; earlier days do not change. Glasses
   orders use cancel/remake instead, and a sale with a return can no longer be voided.
+- **Split payment.** On the pay screen the cashier can take part of the bill with one method ("Split payment",
+  amount, Add) and the rest with another, up to 4 parts. The parts must add up to the total exactly; only one part can
+  be cash, and only cash gives change. Each part is its own payment row, so the receipt, the sales list and the shift
+  count show every method. Works offline too (the outbox sends `payments: [...]`; old `payment: {...}` still works).
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

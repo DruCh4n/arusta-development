@@ -15,7 +15,7 @@ function posScreen() {
 
   return {
     data, text, q: '', cat: '', cart: [], orderDiscount: 0, note: '', sheet: false,
-    payOpen: false, method: 'cash', tendered: 0, reference: '', busy: false, error: '', done: null, saleId: null,
+    payOpen: false, method: 'cash', tendered: 0, reference: '', parts: [], splitOpen: false, partAmount: 0, busy: false, error: '', done: null, saleId: null,
 
     init() {
       try {
@@ -102,16 +102,37 @@ function posScreen() {
       if (this.data.tax.mode === 'inclusive') { const net = rhu(base / (1 + r / 100)); return { tax: base - net, total: base }; }
       return { tax: 0, total: base };
     },
+    // Split payment: parts already taken (other methods); the method chosen now pays what is still due.
+    paidParts() { return this.parts.reduce((a, p) => a + p.amount, 0); },
+    due() { return Math.max(0, this.totals().total - this.paidParts()); },
+    hasCash() { return this.parts.some((p) => p.method === 'cash'); },
+    pick(m) { if (m === 'cash' && this.hasCash()) return; this.method = m; },
+    canAddPart() {
+      if (this.parts.length >= 3 || this.partAmount <= 0 || this.partAmount >= this.due()) return false;
+      if (this.method === 'cash' && this.hasCash()) return false;
+      return !((this.method === 'transfer' || this.method === 'card') && !this.reference.trim());
+    },
+    addPart() {
+      if (!this.canAddPart()) return;
+      this.parts.push({ method: this.method, amount: this.partAmount, tendered: this.method === 'cash' ? this.partAmount : null, reference: this.reference.trim() });
+      this.partAmount = 0; this.reference = ''; this.tendered = 0; this.splitOpen = false;
+      this.method = this.method === 'cash' ? 'qris' : (this.hasCash() ? 'qris' : 'cash');
+    },
+    removePart(i) { this.parts.splice(i, 1); this.tendered = 0; },
     quick() {
-      const t = this.totals().total;
+      const t = this.due();
       const out = new Set([t]);
       for (const step of [5000, 10000, 20000, 50000, 100000]) { const v = Math.ceil(t / step) * step; if (v > t) out.add(v); }
       return [...out].slice(0, 5);
     },
-    openPay() { this.error = ''; this.tendered = 0; this.reference = ''; this.payOpen = true; this.sheet = false; },
+    openPay() {
+      this.error = ''; this.tendered = 0; this.reference = ''; this.parts = []; this.splitOpen = false; this.partAmount = 0;
+      this.method = 'cash'; this.payOpen = true; this.sheet = false;
+    },
     canPay() {
       if (!this.cart.length) return false;
-      if (this.method === 'cash') return this.tendered >= this.totals().total;
+      if (this.method === 'cash' && this.hasCash()) return false;
+      if (this.method === 'cash') return this.tendered >= this.due();
       if (this.method === 'transfer' || this.method === 'card') return this.reference.trim().length > 0;
       return true;
     },
@@ -124,8 +145,9 @@ function posScreen() {
       const body = {
         id: this.saleId, order_discount: this.orderDiscount, note: this.note,
         lines: this.cart.map((l) => ({ product_id: l.id, quantity: l.qty, discount: Math.min(l.discount, this.gross(l)) })),
-        payment: { method: this.method, tendered: this.method === 'cash' ? this.tendered : null, reference: this.reference },
+        payments: [...this.parts, { method: this.method, amount: this.due(), tendered: this.method === 'cash' ? this.tendered : null, reference: this.reference.trim() }],
       };
+      if (this.totals().total === 0) body.payments = [];
       if (navigator.onLine === false) { await this.saveOffline(body); this.busy = false; return; }
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 10000);  // a hanging connection counts as offline
@@ -176,8 +198,7 @@ function posScreen() {
         this.error = this.text.storage_fail;  // nothing saved: the cart stays, the cashier can try again
         return;
       }
-      const cash = body.payment.method === 'cash';
-      const change = cash ? Math.max(0, (body.payment.tendered || 0) - t.total) : 0;
+      const change = body.payments.reduce((a, p) => a + (p.method === 'cash' ? Math.max(0, (p.tendered || 0) - p.amount) : 0), 0);
       const rc = this.data.receipt;
       const receipt = {
         store: rc.store, branch: this.data.branch.name, address: this.data.branch.address, header: rc.header, footer: rc.footer,
@@ -187,7 +208,7 @@ function posScreen() {
         subtotal: this.subtotal(), order_discount: body.order_discount, tax: t.tax,
         tax_label: this.data.tax.mode === 'none' ? '' : this.data.tax.label + (this.data.tax.mode === 'inclusive' ? ' (' + this.text.included + ')' : ''),
         tax_mode: this.data.tax.mode, total: t.total,
-        payments: t.total > 0 ? [{ method: body.payment.method, label: this.text.methods[body.payment.method], amount: t.total, tendered: cash ? body.payment.tendered : null, reference: body.payment.reference }] : [],
+        payments: body.payments.map((p) => ({ ...p, label: this.text.methods[p.method] })),
         change, balance: 0,
       };
       this.done = { offline: true, receipt_no: ref, total: t.total, change, receipt };
