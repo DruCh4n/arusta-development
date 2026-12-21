@@ -4,6 +4,7 @@
 {% block content %}
 {% call page_header(t("nav.attendance"), t("att.recap_sub")) %}
   <a href="/attendance/recap.csv?month={{ month.strftime('%Y-%m') }}{% if branch %}&branch={{ branch.id }}{% endif %}" class="btn-secondary" download>{{ icon("arrow-down-tray") }}CSV</a>
+  <a href="/attendance/recap.xlsx?month={{ month.strftime('%Y-%m') }}{% if branch %}&branch={{ branch.id }}{% endif %}" class="btn-secondary" title="{{ t('xl.hint') }}" download>{{ icon("arrow-down-tray") }}{{ t("xl.excel") }}</a>
 {% endcall %}
 {% include "attendance/_tabs.html" %}
 <div class="mb-4 flex flex-wrap items-end justify-between gap-3">

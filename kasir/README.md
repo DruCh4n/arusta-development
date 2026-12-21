@@ -34,6 +34,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #8 · Cash in / out during a shift | ✅ |
 | Next #9 · Discount limits per role + manager PIN | ✅ |
 | Next #10 · Purchase orders to suppliers | ✅ |
+| Next #11 · Excel export | ✅ |
 
 ## How it is put together
 
@@ -149,6 +150,11 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   closed (rest never came) / cancelled (nothing came). Stock only goes up when goods are received: "Terima barang" opens
   the normal receive form filled with what is still missing, so short deliveries are just a smaller number. Late
   orders (past their date, still open) are flagged on the list.
+- **Excel export (no migration; adds `openpyxl`).** An "Excel" button on Sales (that day, voids included), Reports
+  (one file: per day / branch / payment / hour / products / every transaction in the period), Stock, Stock movements,
+  Attendance recap and Commission (summary + the sales behind it). Same filters and rights as the page (owners and
+  managers). Money is a plain number with thousand separators so SUM works, dates are real dates (WIB), text is always
+  stored as text (a name like `=1+1` never becomes a formula), and a sheet stops at 50,000 rows with a note.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

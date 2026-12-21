@@ -4,6 +4,7 @@
 {% block content %}
 {% call page_header(t("com.title"), t("com.subtitle")) %}
   <a href="/products" class="btn-secondary">{{ icon("cube") }}{{ t("com.set_rates") }}</a>
+  <a href="/commission.xlsx?start={{ start.isoformat() }}&end={{ end.isoformat() }}{% if branch %}&branch={{ branch.id }}{% endif %}" class="btn-secondary" title="{{ t('xl.hint') }}" download>{{ icon("arrow-down-tray") }}{{ t("xl.excel") }}</a>
 {% endcall %}
 {% set qs = "start=" ~ start.isoformat() ~ "&end=" ~ end.isoformat() ~ ("&branch=" ~ branch.id if branch else "") %}
 <form method="get" class="card mb-6 flex flex-wrap items-end gap-3 p-4">

@@ -4,6 +4,7 @@
 {% block content %}
 {% call page_header(t("sale.title")) %}
   <a href="/shifts" class="btn-secondary">{{ icon("clock") }}{{ t("shift.history") }}</a>
+  <a href="/sales.xlsx?day={{ day.isoformat() }}{% if branch %}&branch={{ branch }}{% endif %}" class="btn-secondary" title="{{ t('xl.hint') }}" download>{{ icon("arrow-down-tray") }}{{ t("xl.excel") }}</a>
 {% endcall %}
 {% if flag_count or show_flagged %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200" role="status">

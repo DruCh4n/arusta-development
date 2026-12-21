@@ -2,7 +2,9 @@
 {% from "macros.html" import page_header, empty_state with context %}
 {% block title %}{{ t("nav.stock") }}{% endblock %}
 {% block content %}
-{% call page_header(t("nav.stock"), branch.name if branch else None) %}{% endcall %}
+{% call page_header(t("nav.stock"), branch.name if branch else None) %}
+  {% if branch %}<a href="/stock.xlsx?branch={{ branch.id }}&q={{ q|urlencode }}&low={{ low }}" class="btn-secondary" title="{{ t('xl.hint') }}" download>{{ icon("arrow-down-tray") }}{{ t("xl.excel") }}</a>{% endif %}
+{% endcall %}
 {% set tab = "onhand" %}{% include "stock/_tabs.html" %}
 {% if not branch %}{{ empty_state("building-storefront", t("menu.no_branch")) }}{% else %}
 <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
