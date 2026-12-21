@@ -138,6 +138,7 @@ class Product(Base):
                                                      primaryjoin="Product.id == foreign(RecipeItem.product_id)",
                                                      order_by="RecipeItem.component_id")
 
+    repurchase_days: Mapped[int | None]   # optical: remind to buy again after this many days per unit
 
 class ProductImage(Base):
     __tablename__ = "product_images"
@@ -418,6 +419,7 @@ class Customer(Base):
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     updated_at: Mapped[datetime] = mapped_column(server_default="now()")
+    reminders_off: Mapped[bool] = mapped_column(default=False)   # the customer asked not to get WhatsApp reminders
 
 
 class Prescription(Base):
@@ -512,3 +514,18 @@ class OpticalRemakeLine(Base):
     product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     name: Mapped[str]
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+
+
+class CustomerReminder(Base):
+    """A reminder handled: sent on WhatsApp or skipped. Insert-only."""
+    __tablename__ = "customer_reminders"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str]
+    product_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    basis_on: Mapped[date]
+    due_on: Mapped[date]
+    action: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))

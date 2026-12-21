@@ -18,6 +18,8 @@
       <input class="{{ cls(errors, 'birth_date') }}" id="birth_date" name="birth_date" type="date" value="{{ values.get('birth_date') or '' }}"{{ aria(errors, 'birth_date') }}>{{ err(errors, 'birth_date') }}</div>
     <div class="sm:col-span-2"><label class="label" for="notes">{{ t("opt.notes") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
       <textarea class="{{ cls(errors, 'notes') }}" id="notes" name="notes" rows="2" maxlength="500"{{ aria(errors, 'notes') }}>{{ values.get('notes') or '' }}</textarea>{{ err(errors, 'notes') }}</div>
+    <label class="flex min-h-[44px] items-start gap-3 sm:col-span-2"><input type="checkbox" name="reminders_off" class="mt-0.5 h-5 w-5 rounded text-brand-600 focus:ring-brand-500" {{ "checked" if values.get("reminders_off") }}>
+      <span><span class="block text-sm font-medium">{{ t("rem.opt_out") }}</span><span class="block text-xs text-slate-500">{{ t("rem.opt_out_help") }}</span></span></label>
   </div>
   <div class="flex flex-wrap justify-end gap-2">
     {% if not c %}<button class="btn-secondary" name="then" value="rx" data-busy="{{ t('common.saving') }}">{{ t("opt.save_then_rx") }}</button>{% endif %}

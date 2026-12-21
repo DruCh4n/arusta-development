@@ -27,7 +27,7 @@ from .actor import Actor
 from .clock import WIB
 from .config import settings
 from .db import SessionLocal, set_company
-from .models import (AttendanceLog, Branch, Customer, OpticalOrder, OpticalRemake, OpticalRemakeLine, Payment, Prescription, Sale, SaleLine, Schedule,
+from .models import (AttendanceLog, Branch, Customer, OpticalOrder, OpticalRemake, OpticalRemakeLine, Payment, Prescription, Product, Sale, SaleLine, Schedule,
                      Shift, StockDocument, StockDocumentLine, StockMovement, User)
 from .services import branches, catalog, companies, optical, users
 
@@ -564,6 +564,7 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
         acc = [_product(db, owner, book, n, p, u, True, m, cat["Aksesoris"], e)
                for n, p, u, m, e in (("Kain Lap Microfiber", 15000, "pcs", "10", "🧽"), ("Cairan Pembersih 60 ml", 35000, "botol", "6", "🧴"),
                                      ("Kacamata Hitam Polarized", 350000, "pcs", "2", "🕶️"), ("Softlens Bulanan (sepasang)", 120000, "pasang", "6", "👁️"))]
+        db.get(Product, acc[3].id).repurchase_days = 30  # monthly contact lenses: remind to buy again
         mgr = _user(db, owner, "Hendra Gunawan", "manager", brs, email=f"manager@{code.replace('-', '')}.test")
         cashiers = {kgd: _user(db, owner, "Rina Anggraini", "cashier", [kgd], username="kasir1"),
                     bks: _user(db, owner, "Tono Wibowo", "cashier", [bks], username="kasir2")}
@@ -618,12 +619,15 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                     if at > now:
                         continue
                     c = rng.choice(custs)
-                    if rng.random() < 0.55:
+                    lens_only = rng.random() < 0.08  # contact lenses only (no lab), for the rebuy reminders
+                    if lens_only:
+                        lines = [(acc[3].id, Decimal(rng.choice([1, 1, 1, 3])))]
+                    elif rng.random() < 0.55:
                         lines = [(rng.choice(pkgs).id, Decimal(1))]
                     else:
                         lens = rng.choice(lenses)
                         lines = [(rng.choice(rng.choice(frame_groups)).id, Decimal(1)), (lens.id, Decimal(2))]
-                    if rng.random() < 0.3:
+                    if rng.random() < 0.3 and not lens_only:
                         lines.append((acc[1].id, Decimal(1)))
                     total = sum(book.items[p].price * int(q) for p, q in lines)
                     dp = rng.choice([0, total // 2, total // 2, -(-total * 3 // 10 // 50000) * 50000, total])
@@ -662,7 +666,7 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                             o["status"], o["updated_at"] = "in_progress", at + timedelta(hours=20)
                     # Most lenses go to an outside lab the day after the order.
                     sent = d + timedelta(days=1)
-                    if o["status"] in ("in_progress", "ready", "picked_up") and sent <= today and rng.random() < 0.85:
+                    if o["status"] in ("in_progress", "ready", "picked_up") and sent <= today and rng.random() < 0.85 and not lens_only:
                         o["lab_id"] = rng.choices(lab_ids, [3, 1])[0]
                         o["lab_sent_on"] = sent
                         o["lab_due_on"] = max(sent, min(promised - timedelta(days=1), sent + timedelta(days=rng.choice([1, 2, 3]))))
@@ -677,6 +681,19 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                     if at <= now:
                         a = rng.choices(acc, [5, 4, 1, 2])[0]
                         book.sale(b, sh, cashiers[b], at, [(a.id, Decimal(1))], rng.choice(["cash", "qris"]))
+        # Two older contact-lens buyers (before the history window), so rebuy reminders are due today.
+        for k, c in zip((26, 33), rng.sample(custs, 2)):
+            d, b = today - timedelta(days=k), kgd
+            sh = book.shift(b, cashiers[b], _at(d, 9, 50), _at(d, 21, 10))
+            at = _at(d, 14, k)
+            price = book.items[acc[3].id].price
+            s_ = book.sale(b, sh, cashiers[b], at, [(acc[3].id, Decimal(1))], "qris", deposit=price)
+            orders.append({"id": uuid.uuid4(), "company_id": cid, "branch_id": b, "customer_id": c["id"],
+                           "prescription_id": latest_rx.get(c["id"]), "sale_id": s_["id"], "promised_date": d,
+                           "notes": "", "created_at": at, "created_by": cashiers[b], "updated_at": at + timedelta(hours=1),
+                           "ready_at": at + timedelta(minutes=30), "picked_up_at": at + timedelta(hours=1),
+                           "cancelled_at": None, "cancel_reason": None, "status": "picked_up", "lab_id": None,
+                           "lab_sent_on": None, "lab_due_on": None, "lab_received_on": None, "lab_cost": None, "lab_note": ""})
         # A few remakes / warranty jobs: no new sale, but the lenses or frame come off stock again.
         remakes, remake_lines = [], []
         done = sorted((o for o in orders if o["status"] in ("ready", "picked_up") and o["lab_id"]), key=lambda o: o["ready_at"])

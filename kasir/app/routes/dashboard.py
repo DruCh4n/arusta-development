@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 
 from ..models import Branch, User
 from ..clock import now_wib
-from ..services import attendance, audit, branches, optical, reports, stockdocs
+from ..services import attendance, audit, branches, optical, reminders, reports, stockdocs
 from ..web import Ctx, render, user_ctx
 from .reports import trend_spec
 
@@ -21,7 +21,7 @@ def dashboard(ctx: Ctx = Depends(user_ctx)):
     att = attendance.today_counts(ctx.db, ctx.actor)
     sales = reports.dashboard(ctx.db, ctx.actor)
     return render(ctx, "dashboard.html", n_branches=len(visible), n_users=n_users, low=low, att=att, sales=sales,
-                  optical=optical.status_counts(ctx.db, ctx.actor),
+                  optical=optical.status_counts(ctx.db, ctx.actor), reminders=reminders.counts(ctx.db, ctx.actor),
                   trend_spec=trend_spec(ctx, sales["trend"], "line") if sales else None, now=now_wib(),
                   has_location=all(b.lat is not None for b in visible) if visible else False)
 

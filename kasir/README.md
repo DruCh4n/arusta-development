@@ -27,6 +27,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #1 · Variants: one model in many colours/sizes, stock per variant, picker on the till | ✅ |
 | Next #2 · Lab tracking (lab, dates, cost, late alerts) and real profit per order | ✅ |
 | Next #3 · Remake / warranty jobs without a new sale, with a reason | ✅ |
+| Next #4 · WhatsApp reminders: yearly eye check, contact-lens rebuy | ✅ |
 
 ## How it is put together
 
@@ -105,6 +106,11 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   items still come off stock (movement kind `remake`) and their average purchase cost plus the job's own lab cost
   count against the original order's profit. Each job has its own page (`/remakes/{id}`): open → ready → handed
   over, and its own lab dates. The orders board has a "Remake" filter and chip for orders with a job not handed over.
+- **Reminders (migration 0012).** `/reminders` lists customers to invite back: an eye check about 12 months after their
+  latest prescription, and contact lenses running out (a product's "remind to buy again after N days" × the quantity
+  bought on a glasses order). Shown up to 7 days early. "Send WhatsApp" logs it and opens wa.me with a ready
+  Indonesian message (nothing is sent automatically, no paid API); "Skip" logs it too. A handled reminder never comes
+  back for the same exam / purchase. Customers can be opted out (customer form or "Doesn't want reminders").
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

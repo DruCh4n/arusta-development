@@ -75,7 +75,8 @@ def _customer_fields(data: dict) -> tuple[dict, dict]:
     notes = str(data.get("notes") or "").strip()
     if len(notes) > 500:
         errors["notes"] = "err.too_long"
-    return {"name": name, "phone": phone, "birth_date": birth, "notes": notes}, errors
+    return {"name": name, "phone": phone, "birth_date": birth, "notes": notes,
+            "reminders_off": bool(data.get("reminders_off"))}, errors
 
 
 def _save_customer(db: Session, c: Customer) -> None:

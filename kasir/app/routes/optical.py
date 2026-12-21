@@ -51,7 +51,8 @@ def customer_detail(customer_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
 @router.get("/customers/{customer_id}/edit")
 def customer_edit(customer_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
     c = optical.get_customer(ctx.db, ctx.actor, customer_id)
-    values = {"name": c.name, "phone": c.phone, "birth_date": c.birth_date.isoformat() if c.birth_date else "", "notes": c.notes}
+    values = {"name": c.name, "phone": c.phone, "birth_date": c.birth_date.isoformat() if c.birth_date else "", "notes": c.notes,
+              "reminders_off": c.reminders_off}
     return render(ctx, "optical/customer_form.html", c=c, values=values, errors={})
 
 

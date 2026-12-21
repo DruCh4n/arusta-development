@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app import demo
 from app.config import settings
 from tests.conftest import login_email, login_pin
-from app.services import optical
+from app.services import reminders, optical
 from tests.test_auth import _owner_actor
 from tests.test_pos import _s
 
@@ -92,6 +92,9 @@ def test_optik_has_every_status(seeded):
         assert s.scalar(text("""select count(*) from optical_remakes r where not exists (select 1 from stock_movements m
                                 where m.ref_type = 'remake' and m.ref_id = r.id)""")) == 0
         assert optical.board(s, owner, "remake")[1]["remake"] == 1
+        # reminders: some eye checks are a year old, some contact lenses are running out
+        due = reminders.counts(s, owner)
+        assert due["eye_check"] >= 1 and due["contact_lens"] >= 1
 
 
 def test_demo_companies_are_isolated(seeded):

@@ -108,6 +108,15 @@
   </section>
   {% endif %}
 
+  {% if company and company.feature_optical and not model %}
+  <section class="card space-y-2 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("product.repurchase") }}</h2>
+    <div class="max-w-xs"><label class="label" for="repurchase_days">{{ t("product.repurchase_days") }} <span class="font-normal text-slate-400">({{ t("common.optional") }})</span></label>
+      <input class="{{ cls(errors, 'repurchase_days') }} text-right tabular-nums" id="repurchase_days" name="repurchase_days" inputmode="numeric" maxlength="3" placeholder="30" value="{{ values.get('repurchase_days') or '' }}"{{ aria(errors, 'repurchase_days') }}>{{ err(errors, 'repurchase_days') }}</div>
+    <p class="text-xs text-slate-500">{{ t("product.repurchase_help") }}</p>
+  </section>
+  {% endif %}
+
   {# Recipe / bundle #}
   {% if not model and not is_model %}
   <section class="card space-y-4 p-6" x-show="!tracks">

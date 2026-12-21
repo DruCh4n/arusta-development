@@ -57,7 +57,8 @@ def _values(p) -> dict:
             "unit": p.unit, "tracks_stock": p.tracks_stock, "min_stock": f"{p.min_stock.normalize():f}", "emoji": p.emoji or "",
             "active": p.active, "component_ids": [str(r.component_id) for r in p.recipe],
             "quantities": [f"{r.quantity.normalize():f}" for r in p.recipe],
-            "variant_color": p.variant_color or "", "variant_size": p.variant_size or ""}
+            "variant_color": p.variant_color or "", "variant_size": p.variant_size or "",
+            "repurchase_days": p.repurchase_days or ""}
 
 
 def _posted(f: dict) -> dict:

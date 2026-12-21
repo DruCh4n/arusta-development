@@ -20,7 +20,7 @@ from .common import flush_unique
 UNITS = ("pcs", "cup", "porsi", "botol", "bungkus", "lembar", "kg", "gram", "liter", "ml", "pasang", "set")
 MAX_IMAGE = 300 * 1024
 SKU_RE = re.compile(r"^[A-Za-z0-9._/-]{1,40}$")
-PRODUCT_FIELDS = ("name", "sku", "category_id", "price", "unit", "tracks_stock", "min_stock", "emoji", "active")
+PRODUCT_FIELDS = ("name", "sku", "category_id", "price", "unit", "tracks_stock", "min_stock", "emoji", "active", "repurchase_days")
 VARIANT_FIELDS = ("variant_of", "variant_color", "variant_size")
 MANAGERS = ("owner", "manager")
 
@@ -181,6 +181,14 @@ def _clean_product(db: Session, data: dict, product_id: uuid.UUID | None) -> dic
     emoji = (data.get("emoji") or "").strip() or None
     if emoji and len(emoji) > 16:
         errors["emoji"] = "err.emoji"
+    # Optical shops: remind the customer to buy again after this many days per unit (e.g. monthly contact lenses).
+    repurchase = None
+    raw = str(data.get("repurchase_days") or "").strip()
+    if raw:
+        if not raw.isdigit() or not 1 <= int(raw) <= 365:
+            errors["repurchase_days"] = "err.repurchase_days"
+        else:
+            repurchase = int(raw)
 
     # Recipe lines: component_ids[] + quantities[]
     comps, qtys = data.get("component_ids") or [], data.get("quantities") or []
@@ -223,6 +231,7 @@ def _clean_product(db: Session, data: dict, product_id: uuid.UUID | None) -> dic
         raise Invalid(errors)
     return {"name": name, "sku": sku, "category_id": category_id, "price": price, "unit": unit, "tracks_stock": tracks,
             "min_stock": min_stock, "emoji": emoji, "active": bool(data.get("active", True)), "recipe": recipe,
+            "repurchase_days": repurchase,
             "image": image, "remove_image": bool(data.get("remove_image"))}
 
 
@@ -317,10 +326,11 @@ def variant_counts(db: Session) -> dict[uuid.UUID, int]:
 
 
 def _sync_variants(db: Session, model: Product) -> None:
-    """Variants share the model's name, category, unit and emoji."""
+    """Variants share the model's name, category, unit, emoji and rebuy reminder."""
     for v in variants(db, model.id):
         v.name = variant_name(model.name, v.variant_color, v.variant_size)
         v.category_id, v.unit, v.emoji = model.category_id, model.unit, model.emoji
+        v.repurchase_days = model.repurchase_days
 
 
 def _split(v, limit: int, key: str, errors: dict) -> list[str]:
@@ -395,7 +405,8 @@ def add_variants(db: Session, actor: Actor, model_id: uuid.UUID, data: dict) -> 
             sku = "-".join(x for x in (prefix, _sku_part(color or ""), _sku_part(size or "")) if x)[:40] if prefix else None
             v = Product(company_id=m.company_id, variant_of=m.id, variant_color=color, variant_size=size,
                         name=variant_name(m.name, color, size), sku=sku, category_id=m.category_id, price=price,
-                        unit=m.unit, tracks_stock=True, min_stock=min_stock, emoji=m.emoji, active=True, recipe=[])
+                        unit=m.unit, tracks_stock=True, min_stock=min_stock, emoji=m.emoji, active=True, recipe=[],
+                        repurchase_days=m.repurchase_days)
             flush_unique(db, v, {"sku_prefix": "err.sku_taken"})
             audit.record(db, actor, "create", "product", v.id, after=_snap(v))
             made += 1
