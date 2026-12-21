@@ -7,7 +7,7 @@ import base64
 import re
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -20,7 +20,8 @@ from .common import flush_unique
 UNITS = ("pcs", "cup", "porsi", "botol", "bungkus", "lembar", "kg", "gram", "liter", "ml", "pasang", "set")
 MAX_IMAGE = 300 * 1024
 SKU_RE = re.compile(r"^[A-Za-z0-9._/-]{1,40}$")
-PRODUCT_FIELDS = ("name", "sku", "category_id", "price", "unit", "tracks_stock", "min_stock", "emoji", "active", "repurchase_days")
+PRODUCT_FIELDS = ("name", "sku", "category_id", "price", "unit", "tracks_stock", "min_stock", "emoji", "active", "repurchase_days",
+                  "commission_type", "commission_value")
 VARIANT_FIELDS = ("variant_of", "variant_color", "variant_size")
 MANAGERS = ("owner", "manager")
 
@@ -227,12 +228,51 @@ def _clean_product(db: Session, data: dict, product_id: uuid.UUID | None) -> dic
     if product_id and not tracks and db.scalar(select(func.count()).select_from(RecipeItem).where(RecipeItem.component_id == product_id)):
         errors["tracks_stock"] = "err.component_needs_stock"
     image = _image(data.get("image_data"), errors)
+    ctype, cvalue = clean_commission(data, errors)
     if errors:
         raise Invalid(errors)
     return {"name": name, "sku": sku, "category_id": category_id, "price": price, "unit": unit, "tracks_stock": tracks,
             "min_stock": min_stock, "emoji": emoji, "active": bool(data.get("active", True)), "recipe": recipe,
-            "repurchase_days": repurchase,
+            "repurchase_days": repurchase, "commission_type": ctype, "commission_value": cvalue,
             "image": image, "remove_image": bool(data.get("remove_image"))}
+
+
+COMMISSION_TYPES = ("percent", "fixed")
+
+
+def clean_commission(data: dict, errors: dict) -> tuple[str | None, Decimal | None]:
+    """Staff commission on a product: none, a percent of the line total (0.01–100), or fixed Rupiah per unit."""
+    ctype = str(data.get("commission_type") or "").strip() or None
+    raw = str(data.get("commission_value") or "").strip()
+    if ctype is None:
+        return None, None
+    if ctype not in COMMISSION_TYPES:
+        errors["commission_type"] = "err.commission"
+        return None, None
+    if ctype == "fixed":
+        v = parse_rupiah(raw, "commission_value", errors)
+        if v is not None and not 1 <= v <= 1_000_000_000:
+            errors["commission_value"] = "err.commission"
+        return ctype, (Decimal(v) if v else None)
+    try:
+        v = Decimal(raw.replace(",", ".").replace("%", ""))
+        if not v.is_finite() or not Decimal("0.01") <= v <= 100 or v != v.quantize(Decimal("0.01")):
+            raise InvalidOperation
+    except InvalidOperation:
+        errors["commission_value"] = "err.commission_pct"
+        return ctype, None
+    return ctype, v
+
+
+def commission_for(p: Product, quantity: Decimal, line_total: int) -> int:
+    """What the cashier earns on one sale line, in whole Rupiah (half up)."""
+    if not p.commission_type or not p.commission_value:
+        return 0
+    if p.commission_type == "percent":
+        amount = Decimal(line_total) * p.commission_value / 100
+    else:
+        amount = p.commission_value * quantity
+    return int(amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _snap(p: Product) -> dict:
@@ -331,6 +371,7 @@ def _sync_variants(db: Session, model: Product) -> None:
         v.name = variant_name(model.name, v.variant_color, v.variant_size)
         v.category_id, v.unit, v.emoji = model.category_id, model.unit, model.emoji
         v.repurchase_days = model.repurchase_days
+        v.commission_type, v.commission_value = model.commission_type, model.commission_value
 
 
 def _split(v, limit: int, key: str, errors: dict) -> list[str]:
@@ -406,7 +447,8 @@ def add_variants(db: Session, actor: Actor, model_id: uuid.UUID, data: dict) -> 
             v = Product(company_id=m.company_id, variant_of=m.id, variant_color=color, variant_size=size,
                         name=variant_name(m.name, color, size), sku=sku, category_id=m.category_id, price=price,
                         unit=m.unit, tracks_stock=True, min_stock=min_stock, emoji=m.emoji, active=True, recipe=[],
-                        repurchase_days=m.repurchase_days)
+                        repurchase_days=m.repurchase_days, commission_type=m.commission_type,
+                        commission_value=m.commission_value)
             flush_unique(db, v, {"sku_prefix": "err.sku_taken"})
             audit.record(db, actor, "create", "product", v.id, after=_snap(v))
             made += 1

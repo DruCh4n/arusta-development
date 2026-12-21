@@ -210,7 +210,8 @@ def create_sale(db: Session, actor: Actor, payload: dict, deposit: bool = False)
             errors[f"line_{i}"] = "err.discount_too_big"
             continue
         lines.append(SaleLine(company_id=actor.company_id, sale_id=sale_id, line_no=i + 1, product_id=pid, name=p.name,
-                              unit=p.unit, quantity=qty, unit_price=price, discount=disc, total=gross - disc))
+                              unit=p.unit, quantity=qty, unit_price=price, discount=disc, total=gross - disc,
+                              commission=catalog.commission_for(p, qty, gross - disc)))
     subtotal = sum(ln.total for ln in lines)
     order_discount = _money(payload.get("order_discount"), "order_discount", errors)
     if order_discount > subtotal:

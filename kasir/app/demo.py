@@ -16,7 +16,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from decimal import ROUND_CEILING, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from sqlalchemy import create_engine, insert, text
 from sqlalchemy.orm import Session
@@ -106,6 +106,7 @@ class Book:
         self.codes: dict[uuid.UUID, str] = {}
         self.usage: dict[tuple[uuid.UUID, uuid.UUID, date], Decimal] = defaultdict(Decimal)
         self.counts: list[tuple[datetime, uuid.UUID, list[uuid.UUID], uuid.UUID]] = []
+        self.rates: dict[uuid.UUID, tuple[str, Decimal]] = {}  # staff commission per product
 
     def use(self, items: list[tuple[uuid.UUID, Decimal]]) -> dict[uuid.UUID, Decimal]:
         out: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
@@ -165,9 +166,12 @@ class Book:
             price = (prices or {}).get(pid, it.price)
             tot = int(price * q)
             subtotal += tot
+            ctype, cval = self.rates.get(pid, (None, None))
+            com = 0 if ctype is None else int((Decimal(tot) * cval / 100 if ctype == "percent" else cval * q)
+                                               .quantize(Decimal(1), rounding=ROUND_HALF_UP))
             self.rows["sale_lines"].append({"company_id": self.cid, "sale_id": sid, "line_no": i + 1, "product_id": pid,
                                             "name": it.name, "unit": it.unit, "quantity": q, "unit_price": price,
-                                            "discount": 0, "total": tot})
+                                            "discount": 0, "total": tot, "commission": com})
         mode, rate, tname = self.tax
         t = taxmod.compute(subtotal, mode, rate)
         paid = t.total if deposit is None else deposit
@@ -280,6 +284,14 @@ class Book:
             db.execute(text("""insert into doc_counters (company_id, prefix, day, last_no) values (:c, :p, :d, :n)
                                on conflict (company_id, prefix, day) do update set last_no = greatest(doc_counters.last_no, :n)"""),
                        {"c": self.cid, "p": pre, "d": day, "n": n})
+
+
+def _commission(db, book: Book, items, ctype: str, value: str) -> None:
+    """Demo commission rates, set straight on the products (the same rule the till uses)."""
+    for it in items:
+        p = db.get(Product, it.id)
+        p.commission_type, p.commission_value = ctype, Decimal(value)
+        book.rates[it.id] = (ctype, Decimal(value))
 
 
 def _product(db, owner, book: Book, name, price, unit="pcs", tracks=False, min_stock="0", category=None, emoji=None,
@@ -409,6 +421,7 @@ def seed_kopi(days: int, code: str = CODES["kopi"], seed: int = 7) -> uuid.UUID 
             (_product(db, owner, book, "Pisang Goreng", 15000, "porsi", category=cat["Makanan"], emoji="🍌"), 6),
         ]
         croissant, water = menu[8][0], menu[9][0]
+        _commission(db, book, [m for m, _ in menu if m.price >= 28000], "fixed", "1000")  # signature drinks
         # BSD sells croissants a little dearer
         catalog.save_branch_settings(db, owner, croissant.id, {f"seen_{bsd}": "1", f"avail_{bsd}": "on", f"price_{bsd}": "24000"})
         prices = {bsd: {croissant.id: 24000}}
@@ -565,6 +578,8 @@ def seed_optik(days: int, code: str = CODES["optik"], seed: int = 11) -> uuid.UU
                for n, p, u, m, e in (("Kain Lap Microfiber", 15000, "pcs", "10", "🧽"), ("Cairan Pembersih 60 ml", 35000, "botol", "6", "🧴"),
                                      ("Kacamata Hitam Polarized", 350000, "pcs", "2", "🕶️"), ("Softlens Bulanan (sepasang)", 120000, "pasang", "6", "👁️"))]
         db.get(Product, acc[3].id).repurchase_days = 30  # monthly contact lenses: remind to buy again
+        _commission(db, book, pkgs, "percent", "3")
+        _commission(db, book, lenses, "fixed", "10000")
         mgr = _user(db, owner, "Hendra Gunawan", "manager", brs, email=f"manager@{code.replace('-', '')}.test")
         cashiers = {kgd: _user(db, owner, "Rina Anggraini", "cashier", [kgd], username="kasir1"),
                     bks: _user(db, owner, "Tono Wibowo", "cashier", [bks], username="kasir2")}

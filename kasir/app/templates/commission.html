@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, empty_state %}
+{% block title %}{{ t("com.title") }}{% endblock %}
+{% block content %}
+{% call page_header(t("com.title"), t("com.subtitle")) %}
+  <a href="/products" class="btn-secondary">{{ icon("cube") }}{{ t("com.set_rates") }}</a>
+{% endcall %}
+{% set qs = "start=" ~ start.isoformat() ~ "&end=" ~ end.isoformat() ~ ("&branch=" ~ branch.id if branch else "") %}
+<form method="get" class="card mb-6 flex flex-wrap items-end gap-3 p-4">
+  <div><label class="label" for="start">{{ t("com.from") }}</label><input class="input" type="date" id="start" name="start" value="{{ start.isoformat() }}"></div>
+  <div><label class="label" for="end">{{ t("com.to") }}</label><input class="input" type="date" id="end" name="end" value="{{ end.isoformat() }}"></div>
+  {% if branches|length > 1 %}
+  <div><label class="label" for="branch">{{ t("menu.branch") }}</label>
+    <select class="input" id="branch" name="branch"><option value="">{{ t("rep.all_branches") }}</option>
+      {% for b in branches %}<option value="{{ b.id }}" {{ "selected" if branch and b.id == branch.id }}>{{ b.name }}</option>{% endfor %}</select></div>
+  {% endif %}
+  <button class="btn-primary">{{ t("com.show") }}</button>
+  {% if errors %}<p class="field-error w-full">{{ t(errors.values()|first) }}</p>{% endif %}
+</form>
+
+{% if not rows %}
+  {{ empty_state("banknotes", t("com.none")) }}
+{% else %}
+<div class="card mb-6 overflow-hidden">
+  <table class="table-stack">
+    <thead><tr><th>{{ t("com.staff") }}</th><th class="text-right">{{ t("com.sales") }}</th><th class="text-right">{{ t("com.revenue") }}</th><th class="text-right">{{ t("com.commission") }}</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'bg-brand-50/60' if person and person.id == r.user_id }}">
+        <td data-label="{{ t('com.staff') }}"><a href="/commission?{{ qs }}&user={{ r.user_id }}#detail" class="font-medium text-slate-900 hover:text-brand-700">{{ r.name }}</a></td>
+        <td data-label="{{ t('com.sales') }}" class="text-right tabular-nums">{{ r.sales|dots }}</td>
+        <td data-label="{{ t('com.revenue') }}" class="whitespace-nowrap text-right tabular-nums">{{ r.revenue|rupiah }}</td>
+        <td data-label="{{ t('com.commission') }}" class="whitespace-nowrap text-right font-semibold tabular-nums {{ 'text-emerald-700' if r.commission else 'text-slate-400' }}">{{ r.commission|rupiah }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr class="border-t border-slate-200 font-bold"><td class="px-4 py-3" colspan="3">{{ t("com.total") }}</td><td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">{{ total|rupiah }}</td></tr></tfoot>
+  </table>
+</div>
+{% if person %}
+<section id="detail" class="card p-6">
+  <h2 class="mb-3 font-semibold text-slate-900">{{ t("com.detail", name=person.name) }}</h2>
+  {% if not sales %}<p class="text-sm text-slate-500">{{ t("com.no_detail") }}</p>{% else %}
+  <ul class="divide-y divide-slate-100 text-sm tabular-nums">
+    {% for s in sales %}
+    <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+      <span><a href="{{ '/orders/' ~ s.order_id if s.order_id else '/sales/' ~ s.sale_id ~ '/receipt' }}" class="font-mono font-medium text-slate-900 hover:text-brand-700">{{ s.receipt_no }}</a>
+        <span class="text-slate-500">· {{ s.earned_at|wib }}{% if branches|length > 1 %} · {{ s.branch }}{% endif %}{% if s.order_id %} · {{ t("com.order_paid") }}{% endif %}</span></span>
+      <span>{{ s.total|rupiah }} → <strong class="text-emerald-700">{{ s.commission|rupiah }}</strong></span>
+    </li>
+    {% endfor %}
+  </ul>{% endif %}
+</section>
+{% endif %}
+{% endif %}
+<p class="mt-6 text-xs text-slate-500">{{ t("com.help") }}</p>
+{% endblock %}

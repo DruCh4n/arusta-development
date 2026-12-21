@@ -1,6 +1,7 @@
 """Phase 10: demo data — realistic, isolated per company, consistent with the database rules, never in production."""
 import dataclasses
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import text
@@ -8,7 +9,7 @@ from sqlalchemy import text
 from app import demo
 from app.config import settings
 from tests.conftest import login_email, login_pin
-from app.services import reminders, optical
+from app.services import commission, reminders, optical
 from tests.test_auth import _owner_actor
 from tests.test_pos import _s
 
@@ -95,6 +96,9 @@ def test_optik_has_every_status(seeded):
         # reminders: some eye checks are a year old, some contact lenses are running out
         due = reminders.counts(s, owner)
         assert due["eye_check"] >= 1 and due["contact_lens"] >= 1
+        # commission: cashiers earned something on packages and lenses
+        start = optical.today() - timedelta(days=13)
+        assert sum(r.commission for r in commission.report(s, owner, start, optical.today())) > 0
 
 
 def test_demo_companies_are_isolated(seeded):

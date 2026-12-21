@@ -28,6 +28,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #2 · Lab tracking (lab, dates, cost, late alerts) and real profit per order | ✅ |
 | Next #3 · Remake / warranty jobs without a new sale, with a reason | ✅ |
 | Next #4 · WhatsApp reminders: yearly eye check, contact-lens rebuy | ✅ |
+| Next #5 · Staff commission per sale | ✅ |
 
 ## How it is put together
 
@@ -111,6 +112,11 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   bought on a glasses order). Shown up to 7 days early. "Send WhatsApp" logs it and opens wa.me with a ready
   Indonesian message (nothing is sent automatically, no paid API); "Skip" logs it too. A handled reminder never comes
   back for the same exam / purchase. Customers can be opted out (customer form or "Doesn't want reminders").
+- **Commission (migration 0013).** Each product can carry a staff commission: a percent of the line total or a fixed
+  Rupiah amount per unit (variants follow their model). It is worked out when the sale is made and kept on the sale
+  line, so a later rate change never alters what was earned. `/commission` (owners/managers; managers see their
+  branches) totals it per cashier for a date range, with the sales behind it. Voided sales never count; a glasses order
+  counts on the day it is paid in full.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

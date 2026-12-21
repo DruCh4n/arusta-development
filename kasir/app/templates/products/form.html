@@ -108,6 +108,21 @@
   </section>
   {% endif %}
 
+  {% if not model %}
+  <section class="card space-y-3 p-6">
+    <h2 class="font-semibold text-slate-900">{{ t("product.commission") }}</h2>
+    <div class="flex flex-wrap gap-3">
+      <div><label class="label" for="commission_type">{{ t("product.commission_type") }}</label>
+        <select class="{{ cls(errors, 'commission_type') }} w-auto" id="commission_type" name="commission_type">
+          {% for k in ("", "percent", "fixed") %}<option value="{{ k }}" {{ "selected" if (values.get("commission_type") or "") == k }}>{{ t("product.commission." ~ (k or "none")) }}</option>{% endfor %}
+        </select>{{ err(errors, 'commission_type') }}</div>
+      <div class="max-w-[12rem]"><label class="label" for="commission_value">{{ t("product.commission_value") }}</label>
+        <input class="{{ cls(errors, 'commission_value') }} text-right tabular-nums" id="commission_value" name="commission_value" inputmode="decimal" autocomplete="off" maxlength="15" placeholder="5 / 25.000" value="{{ values.get('commission_value') or '' }}"{{ aria(errors, 'commission_value') }}>{{ err(errors, 'commission_value') }}</div>
+    </div>
+    <p class="text-xs text-slate-500">{{ t("product.commission_help") }}</p>
+  </section>
+  {% endif %}
+
   {% if company and company.feature_optical and not model %}
   <section class="card space-y-2 p-6">
     <h2 class="font-semibold text-slate-900">{{ t("product.repurchase") }}</h2>

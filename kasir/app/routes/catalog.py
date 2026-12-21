@@ -58,7 +58,9 @@ def _values(p) -> dict:
             "active": p.active, "component_ids": [str(r.component_id) for r in p.recipe],
             "quantities": [f"{r.quantity.normalize():f}" for r in p.recipe],
             "variant_color": p.variant_color or "", "variant_size": p.variant_size or "",
-            "repurchase_days": p.repurchase_days or ""}
+            "repurchase_days": p.repurchase_days or "", "commission_type": p.commission_type or "",
+            "commission_value": ("" if p.commission_value is None else
+                                 (int(p.commission_value) if p.commission_type == "fixed" else f"{p.commission_value.normalize():f}"))}
 
 
 def _posted(f: dict) -> dict:

@@ -139,6 +139,8 @@ class Product(Base):
                                                      order_by="RecipeItem.component_id")
 
     repurchase_days: Mapped[int | None]   # optical: remind to buy again after this many days per unit
+    commission_type: Mapped[str | None]   # 'percent' of the line total, or a 'fixed' rupiah amount per unit
+    commission_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 
 class ProductImage(Base):
     __tablename__ = "product_images"
@@ -247,6 +249,7 @@ class SaleLine(Base):
     unit_price: Mapped[int] = mapped_column(BigInteger)
     discount: Mapped[int] = mapped_column(BigInteger, default=0)
     total: Mapped[int] = mapped_column(BigInteger)
+    commission: Mapped[int] = mapped_column(BigInteger, default=0)   # what the cashier earned on this line
 
 
 class Payment(Base):
