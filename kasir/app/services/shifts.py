@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..actor import Actor, Forbidden, Invalid, NotFound
-from ..models import Payment, Sale, Shift, User
+from ..models import Payment, Sale, SaleReturn, Shift, User
 from . import audit
 from .catalog import parse_rupiah
 
@@ -64,6 +64,7 @@ class Summary:
     sales: int = 0
     voids: int = 0
     total: int = 0
+    refunds: int = 0
 
 
 def summary(db: Session, s: Shift) -> Summary:
@@ -74,6 +75,11 @@ def summary(db: Session, s: Shift) -> Summary:
                       .where(Payment.shift_id == s.id, Sale.status == "completed").group_by(Payment.method))
     for method, amount in rows:
         out.expected[method] = int(amount)
+    # refunds paid in this shift leave the drawer / the account
+    for method, amount in db.execute(select(SaleReturn.method, func.sum(SaleReturn.amount))
+                                     .where(SaleReturn.shift_id == s.id).group_by(SaleReturn.method)):
+        out.expected[method] -= int(amount)
+        out.refunds += int(amount)
     counts = dict(db.execute(select(Sale.status, func.count()).where(Sale.shift_id == s.id).group_by(Sale.status)).all())
     out.sales, out.voids = counts.get("completed", 0), counts.get("void", 0)
     out.total = sum(out.expected.values())

@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from .. import tax as taxmod
 from ..actor import Actor, Forbidden, Invalid, NotFound
 from ..clock import WIB
-from ..models import Branch, BranchProduct, Company, Payment, Product, Sale, SaleLine, Shift, StockMovement, User
+from ..models import (Branch, BranchProduct, Company, Payment, Product, Sale, SaleLine, SaleReturn, Shift, StockMovement,
+                      User)
 from . import audit, catalog, shifts, stock
 
 METHODS = shifts.METHODS
@@ -334,6 +335,8 @@ def void_sale(db: Session, actor: Actor, sale_id: uuid.UUID, reason: str) -> Sal
         raise Invalid({"reason": "err.void_reason"})
     if s.status == "void":
         raise Invalid({"reason": "err.already_void"})
+    if db.scalar(select(func.count()).select_from(SaleReturn).where(SaleReturn.sale_id == s.id)):
+        raise Invalid({"reason": "err.void_has_returns"})  # part of it was already refunded: return the rest instead
     moves = list(db.scalars(select(StockMovement).where(StockMovement.ref_type == "sale", StockMovement.ref_id == s.id)))
     stock.post(db, actor, s.company_id, s.branch_id, {m.product_id: -m.quantity for m in moves}, "void", "sale", s.id,
                note=reason)
@@ -421,5 +424,7 @@ def flagged(db: Session, actor: Actor, branch_id: uuid.UUID | None = None,
 
 def stock_effect(db: Session, sale: Sale) -> list[tuple[StockMovement, str, str]]:
     return list(db.execute(select(StockMovement, Product.name, Product.unit).join(Product, Product.id == StockMovement.product_id)
-                           .where(StockMovement.ref_type == "sale", StockMovement.ref_id == sale.id)
+                           .where(((StockMovement.ref_type == "sale") & (StockMovement.ref_id == sale.id))
+                                  | ((StockMovement.ref_type == "return")
+                                     & StockMovement.ref_id.in_(select(SaleReturn.id).where(SaleReturn.sale_id == sale.id))))
                            .order_by(StockMovement.id)).tuples())

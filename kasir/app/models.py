@@ -532,3 +532,34 @@ class CustomerReminder(Base):
     action: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(server_default="now()")
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class SaleReturn(Base):
+    """Part or all of a completed sale given back, with the refund. Insert-only."""
+    __tablename__ = "sale_returns"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    sale_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    branch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    shift_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    reason: Mapped[str]
+    method: Mapped[str]
+    reference: Mapped[str] = mapped_column(default="")
+    amount: Mapped[int] = mapped_column(BigInteger)
+    commission: Mapped[int] = mapped_column(BigInteger, default=0)
+    restock: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(server_default="now()")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class SaleReturnLine(Base):
+    __tablename__ = "sale_return_lines"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    return_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    sale_line_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str]
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    commission: Mapped[int] = mapped_column(BigInteger, default=0)

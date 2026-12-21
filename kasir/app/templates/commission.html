@@ -45,8 +45,8 @@
     {% for s in sales %}
     <li class="flex flex-wrap items-center justify-between gap-2 py-2">
       <span><a href="{{ '/orders/' ~ s.order_id if s.order_id else '/sales/' ~ s.sale_id ~ '/receipt' }}" class="font-mono font-medium text-slate-900 hover:text-brand-700">{{ s.receipt_no }}</a>
-        <span class="text-slate-500">· {{ s.earned_at|wib }}{% if branches|length > 1 %} · {{ s.branch }}{% endif %}{% if s.order_id %} · {{ t("com.order_paid") }}{% endif %}</span></span>
-      <span>{{ s.total|rupiah }} → <strong class="text-emerald-700">{{ s.commission|rupiah }}</strong></span>
+        <span class="text-slate-500">· {{ s.earned_at|wib }}{% if branches|length > 1 %} · {{ s.branch }}{% endif %}{% if s.order_id %} · {{ t("com.order_paid") }}{% endif %}{% if s.is_return %} · <span class="chip-rose">{{ t("ret.short") }}</span>{% endif %}</span></span>
+      <span>{{ s.total|rupiah }} → <strong class="{{ 'text-rose-700' if s.commission < 0 else 'text-emerald-700' }}">{{ s.commission|rupiah }}</strong></span>
     </li>
     {% endfor %}
   </ul>{% endif %}

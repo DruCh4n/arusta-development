@@ -29,6 +29,7 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 | Next #3 · Remake / warranty jobs without a new sale, with a reason | ✅ |
 | Next #4 · WhatsApp reminders: yearly eye check, contact-lens rebuy | ✅ |
 | Next #5 · Staff commission per sale | ✅ |
+| Next #6 · Returns / refunds (partial) | ✅ |
 
 ## How it is put together
 
@@ -117,6 +118,12 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   line, so a later rate change never alters what was earned. `/commission` (owners/managers; managers see their
   branches) totals it per cashier for a date range, with the sales behind it. Voided sales never count; a glasses order
   counts on the day it is paid in full.
+- **Returns / refunds (migration 0014).** From a sale's page, owners/managers return some or all items (up to 30
+  days, never more than was sold) with a reason. The refund is each item's share of what was actually paid; the last
+  return of a sale refunds exactly what is left. Items go back on the shelf unless unticked (damaged goods). A cash
+  refund comes out of the refunder's open shift at that branch so the drawer count still matches; transfer/QRIS/card
+  refunds keep a reference. Reports and commission go down on the day of the return; earlier days do not change. Glasses
+  orders use cancel/remake instead, and a sale with a return can no longer be voided.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

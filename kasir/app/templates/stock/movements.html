@@ -21,7 +21,7 @@
       <tr>
         <td data-label="{{ t('sale.time') }}" class="whitespace-nowrap text-slate-600">{{ r.move.created_at|wib }}</td>
         <td data-label="{{ t('stock.product') }}" class="font-medium text-slate-900">{{ r.product }}</td>
-        <td data-label="{{ t('stock.kind') }}"><span class="{{ {'sale': 'chip-violet', 'void': 'chip-slate', 'receive': 'chip-emerald', 'transfer_in': 'chip-sky', 'transfer_out': 'chip-sky', 'waste': 'chip-rose', 'adjust': 'chip-amber', 'remake': 'chip-amber'}[r.move.kind] }}">{{ t("move." ~ r.move.kind) }}</span></td>
+        <td data-label="{{ t('stock.kind') }}"><span class="{{ {'sale': 'chip-violet', 'void': 'chip-slate', 'receive': 'chip-emerald', 'transfer_in': 'chip-sky', 'transfer_out': 'chip-sky', 'waste': 'chip-rose', 'adjust': 'chip-amber', 'remake': 'chip-amber', 'return': 'chip-emerald'}[r.move.kind] }}">{{ t("move." ~ r.move.kind) }}</span></td>
         <td data-label="{{ t('stock.change') }}" class="text-right font-semibold tabular-nums {{ 'text-rose-700' if r.move.quantity < 0 else 'text-emerald-700' }}">{{ "+" if r.move.quantity > 0 }}{{ r.move.quantity|qty }} {{ r.unit }}</td>
         <td data-label="{{ t('stock.ref') }}">{% if r.ref_url %}<a class="font-mono text-xs text-brand-700 hover:underline" href="{{ r.ref_url }}">{{ r.ref_label }}</a>{% endif %}</td>
         <td data-label="{{ t('stock.who') }}" class="text-slate-600">{{ r.who or "—" }}</td>

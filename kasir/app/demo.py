@@ -29,7 +29,7 @@ from .config import settings
 from .db import SessionLocal, set_company
 from .models import (AttendanceLog, Branch, Customer, OpticalOrder, OpticalRemake, OpticalRemakeLine, Payment, Prescription, Product, Sale, SaleLine, Schedule,
                      Shift, StockDocument, StockDocumentLine, StockMovement, User)
-from .services import branches, catalog, companies, optical, users
+from .services import branches, catalog, companies, optical, returns, users
 
 PASSWORD = "demo12345"
 PIN = "123456"
@@ -508,7 +508,26 @@ def seed_kopi(days: int, code: str = CODES["kopi"], seed: int = 7) -> uuid.UUID 
         _attendance(db, cid, rng, all_days, now,
                     [(cashiers[b], b, "pagi") for b in brs] + baristas, managers)
         db.commit()
+        _demo_returns(db, owner, now)
     return cid
+
+
+def _demo_returns(db: Session, owner: Actor, now: datetime) -> None:
+    """Two customer returns made today on recent sales (transfer / QRIS refunds, so no open shift is needed)."""
+    picks = [("transfer", "Pesanan salah, pelanggan minta refund", True, "TRF 0912"),
+             ("qris", "Minuman tumpah sebelum diminum", False, "")]
+    sales = db.execute(text("""select s.id from sales s where s.status = 'completed' and s.balance = 0
+                               and s.sold_at between :a and :b
+                               and not exists (select 1 from optical_orders o where o.sale_id = s.id)
+                               and (select count(*) from sale_lines l where l.sale_id = s.id) >= 2
+                               order by s.sold_at desc limit :n"""),
+                       {"a": now - timedelta(days=6), "b": now - timedelta(days=1), "n": len(picks)}).scalars().all()
+    for sid, (method, reason, restock, ref) in zip(sales, picks):
+        sale = db.get(Sale, sid)
+        ln = sale.lines[0]
+        returns.create_return(db, owner, sid, {"reason": reason, "method": method, "reference": ref, "restock": restock,
+                                               "quantities": {str(ln.id): "1"}})
+    db.commit()
 
 
 # ── Optik Demo ──────────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..actor import Actor, Invalid
 from ..clock import WIB, now_wib
-from ..models import Branch, Payment, Sale, SaleLine
+from ..models import Branch, Payment, Sale, SaleLine, SaleReturn, SaleReturnLine
 
 VIEWERS = ("owner", "manager")
 PRESETS = ("today", "7d", "30d", "month", "custom")
@@ -85,10 +85,11 @@ def _scope(q: Select, actor: Actor, branch_id: uuid.UUID | None) -> Select:
 
 @dataclass
 class Kpis:
-    sales: int = 0
+    sales: int = 0               # net of refunds made in the period
     transactions: int = 0
-    items: Decimal = Decimal(0)
+    items: Decimal = Decimal(0)  # net of items returned in the period
     flagged: int = 0
+    refunds: int = 0
 
     @property
     def basket(self) -> int:
@@ -103,7 +104,21 @@ def _kpis(db: Session, actor: Actor, t0: datetime, t1: datetime, branch_id) -> K
           .join(Sale, and_(Sale.id == SaleLine.sale_id, Sale.company_id == SaleLine.company_id))
           .where(Sale.sold_at >= t0, Sale.sold_at < t1))
     i = db.scalar(_scope(qi, actor, branch_id))
-    return Kpis(int(s), int(n), Decimal(i), int(f))
+    per_return = (select(SaleReturnLine.return_id, func.sum(SaleReturnLine.quantity).label("q"))
+                  .group_by(SaleReturnLine.return_id).subquery())
+    rq = (select(func.coalesce(func.sum(SaleReturn.amount), 0), func.coalesce(func.sum(per_return.c.q), 0))
+          .join(Sale, Sale.id == SaleReturn.sale_id).join(per_return, per_return.c.return_id == SaleReturn.id)
+          .where(SaleReturn.created_at >= t0, SaleReturn.created_at < t1))
+    r, ret_items = db.execute(_scope(rq, actor, branch_id)).one()
+    r = int(r)
+    return Kpis(int(s) - r, int(n), Decimal(i) - Decimal(ret_items), int(f), r)
+
+
+def _returns_by(db: Session, actor: Actor, t0: datetime, t1: datetime, branch_id, key) -> dict:
+    """Refunds made in [t0, t1) summed by key (a column or expression on sale_returns / sales)."""
+    q = (select(key, func.sum(SaleReturn.amount)).join(Sale, Sale.id == SaleReturn.sale_id)
+         .where(SaleReturn.created_at >= t0, SaleReturn.created_at < t1).group_by(key))
+    return {k: int(v) for k, v in db.execute(_scope(q, actor, branch_id))}
 
 
 @dataclass
@@ -136,13 +151,16 @@ def daily(db: Session, actor: Actor, p: Period, branch_id=None) -> list[tuple[da
     d = _day()
     q = select(d, func.sum(Sale.total), func.count(Sale.id)).where(Sale.sold_at >= p.start, Sale.sold_at < p.end).group_by(d)
     got = {r[0]: (int(r[1]), int(r[2])) for r in db.execute(_scope(q, actor, branch_id))}
-    return [(day, *got.get(day, (0, 0))) for day in p.days]
+    back = _returns_by(db, actor, p.start, p.end, branch_id, _day(SaleReturn.created_at))
+    return [(day, got.get(day, (0, 0))[0] - back.get(day, 0), got.get(day, (0, 0))[1]) for day in p.days]
 
 
 def by_branch(db: Session, actor: Actor, p: Period, branch_id=None) -> list[tuple[Branch, int, int]]:
     q = (select(Branch, func.sum(Sale.total), func.count(Sale.id)).join(Branch, Branch.id == Sale.branch_id)
          .where(Sale.sold_at >= p.start, Sale.sold_at < p.end).group_by(Branch.id).order_by(func.sum(Sale.total).desc()))
-    return [(b, int(s), int(n)) for b, s, n in db.execute(_scope(q, actor, branch_id))]
+    back = _returns_by(db, actor, p.start, p.end, branch_id, SaleReturn.branch_id)
+    rows = [(b, int(s) - back.get(b.id, 0), int(n)) for b, s, n in db.execute(_scope(q, actor, branch_id))]
+    return sorted(rows, key=lambda r: -r[1])
 
 
 def by_method(db: Session, actor: Actor, p: Period, branch_id=None) -> list[tuple[str, int, int]]:
@@ -150,7 +168,9 @@ def by_method(db: Session, actor: Actor, p: Period, branch_id=None) -> list[tupl
          .join(Sale, and_(Sale.id == Payment.sale_id, Sale.company_id == Payment.company_id))
          .where(Sale.sold_at >= p.start, Sale.sold_at < p.end).group_by(Payment.method)
          .order_by(func.sum(Payment.amount).desc()))
-    return [(m, int(s), int(n)) for m, s, n in db.execute(_scope(q, actor, branch_id))]
+    back = _returns_by(db, actor, p.start, p.end, branch_id, SaleReturn.method)
+    rows = [(m, int(s) - back.get(m, 0), int(n)) for m, s, n in db.execute(_scope(q, actor, branch_id))]
+    return sorted(rows, key=lambda r: -r[1])
 
 
 def by_hour(db: Session, actor: Actor, p: Period, branch_id=None) -> tuple[list[tuple[int, int, int]], list[list[int]]]:
@@ -175,7 +195,14 @@ def top_products(db: Session, actor: Actor, p: Period, branch_id=None, limit: in
          .join(Sale, and_(Sale.id == SaleLine.sale_id, Sale.company_id == SaleLine.company_id))
          .where(Sale.sold_at >= p.start, Sale.sold_at < p.end).group_by(SaleLine.product_id)
          .order_by(func.sum(SaleLine.total).desc()).limit(limit))
-    return [(name, unit, Decimal(qty), int(total)) for _pid, name, unit, qty, total in db.execute(_scope(q, actor, branch_id))]
+    rows = list(db.execute(_scope(q.limit(None).limit(limit * 3), actor, branch_id)))
+    rq = (select(SaleReturnLine.product_id, func.sum(SaleReturnLine.quantity), func.sum(SaleReturnLine.amount))
+          .join(SaleReturn, SaleReturn.id == SaleReturnLine.return_id).join(Sale, Sale.id == SaleReturn.sale_id)
+          .where(SaleReturn.created_at >= p.start, SaleReturn.created_at < p.end).group_by(SaleReturnLine.product_id))
+    back = {pid: (Decimal(q_), int(a)) for pid, q_, a in db.execute(_scope(rq, actor, branch_id))}
+    out = [(name, unit, Decimal(qty) - back.get(pid, (0, 0))[0], int(total) - back.get(pid, (0, 0))[1])
+           for pid, name, unit, qty, total in rows]
+    return sorted(out, key=lambda r: -r[3])[:limit]
 
 
 def dashboard(db: Session, actor: Actor) -> dict | None:

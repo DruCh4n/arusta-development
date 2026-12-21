@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..actor import Actor, Invalid
 from ..clock import WIB, today_wib
-from ..models import Branch, OpticalOrder, Payment, Sale, SaleLine, User
+from ..models import Branch, OpticalOrder, Payment, Sale, SaleLine, SaleReturn, User
 
 MANAGE = ("owner", "manager")
 MAX_DAYS = 366
@@ -36,6 +36,7 @@ class SaleRow:
     total: int
     commission: int
     order_id: uuid.UUID | None
+    is_return: bool = False
 
 
 def period(start: str | None, end: str | None) -> tuple[date, date]:
@@ -49,6 +50,10 @@ def period(start: str | None, end: str | None) -> tuple[date, date]:
     if e < s or (e - s).days >= MAX_DAYS:
         raise Invalid({"start": "err.period"})
     return s, e
+
+
+def _lo(d: date) -> datetime:
+    return datetime.combine(d, time(0), WIB)
 
 
 def _earned(actor: Actor, start: date, end: date, branch_id: uuid.UUID | None):
@@ -79,17 +84,42 @@ def report(db: Session, actor: Actor, start: date, end: date, branch_id: uuid.UU
     rows = db.execute(select(User.id, User.name, func.count(), func.coalesce(func.sum(e.c.total), 0),
                              func.coalesce(func.sum(e.c.commission), 0))
                       .join(User, User.id == e.c.cashier_id).group_by(User.id, User.name)).all()
-    out = [StaffRow(uid, name, n, int(rev), int(c)) for uid, name, n, rev, c in rows]
+    out = {uid: StaffRow(uid, name, n, int(rev), int(c)) for uid, name, n, rev, c in rows}
+    # Returns made in the period take their commission (and the refund) back from the cashier who sold it.
+    rq = (select(Sale.cashier_id, User.name, func.sum(SaleReturn.amount), func.sum(SaleReturn.commission))
+          .join(Sale, Sale.id == SaleReturn.sale_id).join(User, User.id == Sale.cashier_id)
+          .where(SaleReturn.created_at >= _lo(start), SaleReturn.created_at < _lo(end + timedelta(days=1)))
+          .group_by(Sale.cashier_id, User.name))
+    if branch_id:
+        rq = rq.where(SaleReturn.branch_id == branch_id)
+    if not actor.all_branches:
+        rq = rq.where(SaleReturn.branch_id.in_(actor.branch_ids or {uuid.UUID(int=0)}))
+    for uid, name, amount, com in db.execute(rq):
+        row = out.setdefault(uid, StaffRow(uid, name, 0, 0, 0))
+        row.revenue -= int(amount)
+        row.commission -= int(com)
+    out = list(out.values())
     return sorted(out, key=lambda r: (-r.commission, -r.revenue, r.name.lower()))
 
 
 def detail(db: Session, actor: Actor, user_id: uuid.UUID, start: date, end: date,
            branch_id: uuid.UUID | None = None, limit: int = 500) -> list[SaleRow]:
-    """The sales behind one cashier's commission (only those that earned something), newest first."""
+    """The sales behind one cashier's commission (only those that earned something), newest first.
+    Returns made in the period show as rows with a negative total and commission."""
     actor.require(*MANAGE)
     e = _earned(actor, start, end, branch_id)
-    return [SaleRow(*r) for r in db.execute(
+    rows = [SaleRow(*r) for r in db.execute(
         select(e.c.sale_id, e.c.receipt_no, Branch.code, e.c.earned_at, e.c.total, e.c.commission, e.c.order_id)
         .join(Branch, Branch.id == e.c.branch_id)
         .where(e.c.cashier_id == user_id, e.c.commission > 0)
         .order_by(e.c.earned_at.desc()).limit(limit)).all()]
+    rq = (select(Sale.id, Sale.receipt_no, Branch.code, SaleReturn.created_at, SaleReturn.amount, SaleReturn.commission)
+          .join(Sale, Sale.id == SaleReturn.sale_id).join(Branch, Branch.id == SaleReturn.branch_id)
+          .where(Sale.cashier_id == user_id, SaleReturn.created_at >= _lo(start),
+                 SaleReturn.created_at < _lo(end + timedelta(days=1))))
+    if branch_id:
+        rq = rq.where(SaleReturn.branch_id == branch_id)
+    if not actor.all_branches:
+        rq = rq.where(SaleReturn.branch_id.in_(actor.branch_ids or {uuid.UUID(int=0)}))
+    rows += [SaleRow(sid, rno, code, at, -amount, -com, None, True) for sid, rno, code, at, amount, com in db.execute(rq)]
+    return sorted(rows, key=lambda r: r.earned_at, reverse=True)[:limit]

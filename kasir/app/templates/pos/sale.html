@@ -5,6 +5,7 @@
 {% call page_header(sale.receipt_no, sale.sold_at|wib ~ " · " ~ r.branch.name ~ " · " ~ r.cashier) %}
   {% if actor.has("owner", "manager") %}<a href="/sales?day={{ (sale.sold_at|wib('%Y-%m-%d')) }}" class="btn-secondary">{{ t("common.back") }}</a>{% endif %}
   <a href="/sales/{{ sale.id }}/receipt" class="btn-secondary">{{ icon("printer") }}{{ t("receipt.title") }}</a>
+  {% if actor.has("owner", "manager") and not actor.is_admin and not return_block %}<a href="/sales/{{ sale.id }}/return" class="btn-secondary">{{ icon("arrow-uturn-left") }}{{ t("ret.title") }}</a>{% endif %}
 {% endcall %}
 {% if sale.offline %}
 <div class="mb-4 rounded-xl {{ 'bg-amber-50 text-amber-900 ring-amber-200' if sale.price_mismatch else 'bg-slate-50 text-slate-700 ring-slate-200' }} px-4 py-3 text-sm ring-1" role="status">
@@ -36,17 +37,32 @@
       {% if sale.change_given %}<div class="flex justify-between text-slate-600"><dt>{{ t("pos.change") }}</dt><dd>{{ sale.change_given|rupiah }}</dd></div>{% endif %}
     </dl>
     {% if sale.note %}<p class="mt-4 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">{{ sale.note }}</p>{% endif %}
+    {% if returns %}
+    <div id="returns" class="mt-6 border-t border-slate-100 pt-4">
+      <h2 class="mb-2 flex items-center gap-2 font-semibold text-slate-900">{{ icon("arrow-uturn-left", "h-5 w-5 text-rose-600") }}{{ t("ret.list") }}</h2>
+      <ul class="space-y-3 text-sm">
+        {% for rr in returns %}{% set x = rr.ret %}
+        <li class="rounded-xl bg-rose-50/60 p-3 ring-1 ring-rose-100">
+          <div class="flex flex-wrap justify-between gap-2"><span class="font-medium">{{ x.created_at|wib }} · {{ rr.by }}</span>
+            <span class="font-semibold tabular-nums text-rose-700">−{{ x.amount|rupiah }} · {{ t("pay." ~ x.method) }}{% if x.reference %} · {{ x.reference }}{% endif %}</span></div>
+          <p class="text-slate-600">{% for ln in rr.lines %}{{ ln.name }} ×{{ ln.quantity|qty }}{{ ", " if not loop.last }}{% endfor %} · {{ t("ret.restocked") if x.restock else t("ret.not_restocked") }}</p>
+          <p class="text-slate-500">“{{ x.reason }}”</p></li>
+        {% endfor %}
+      </ul>
+      <p class="mt-2 text-right text-sm font-semibold tabular-nums">{{ t("ret.net") }}: {{ (sale.total - refunded)|rupiah }}</p>
+    </div>
+    {% endif %}
   </section>
   <div class="space-y-6">
     <section class="card p-6">
       <h2 class="mb-3 font-semibold text-slate-900">{{ t("sale.stock_effect") }}</h2>
       {% if effect %}
       <ul class="space-y-1 text-sm tabular-nums">{% for m, name, unit in effect %}
-        <li class="flex justify-between"><span>{{ name }}{% if m.kind == "void" %} <span class="chip-slate">{{ t("sale.void") }}</span>{% endif %}</span><span class="{{ 'text-rose-700' if m.quantity < 0 else 'text-emerald-700' }}">{{ "+" if m.quantity > 0 }}{{ m.quantity|qty }} {{ unit }}</span></li>
+        <li class="flex justify-between"><span>{{ name }}{% if m.kind == "void" %} <span class="chip-slate">{{ t("sale.void") }}</span>{% elif m.kind == "return" %} <span class="chip-rose">{{ t("ret.short") }}</span>{% endif %}</span><span class="{{ 'text-rose-700' if m.quantity < 0 else 'text-emerald-700' }}">{{ "+" if m.quantity > 0 }}{{ m.quantity|qty }} {{ unit }}</span></li>
       {% endfor %}</ul>
       {% else %}<p class="text-sm text-slate-500">{{ t("sale.no_stock_effect") }}</p>{% endif %}
     </section>
-    {% if sale.status == "completed" and actor.has("owner", "manager") and not actor.is_admin %}
+    {% if sale.status == "completed" and not returns and actor.has("owner", "manager") and not actor.is_admin %}
     <form method="post" action="/sales/{{ sale.id }}/void" class="card space-y-3 p-6" novalidate data-confirm="{{ t('sale.void_confirm') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <h2 class="font-semibold text-slate-900">{{ t("sale.void_title") }}</h2>

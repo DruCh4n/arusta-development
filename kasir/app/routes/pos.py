@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, Response
 from ..actor import Invalid
 from ..clock import today_wib
 from ..models import CompanyImage
-from ..services import branches, catalog, pos, shifts
+from ..services import branches, catalog, pos, returns, shifts
 from ..web import Ctx, form_dict, redirect, render, user_ctx
 
 router = APIRouter()
@@ -139,10 +139,46 @@ def sales_page(day: str = "", branch: str = "", flagged: str = "", ctx: Ctx = De
                   flag_days=pos.FLAG_DAYS)
 
 
+def _sale_page(ctx: Ctx, sale_id, errors: dict, status_code: int = 200):
+    r = pos.receipt(ctx.db, ctx.actor, sale_id)
+    return render(ctx, "pos/sale.html", status_code=status_code, r=r, sale=r.sale,
+                  effect=pos.stock_effect(ctx.db, r.sale), errors=errors,
+                  returns=returns.sale_returns(ctx.db, r.sale.id), return_block=returns.blocker(ctx.db, r.sale),
+                  refunded=returns.refunded(ctx.db, r.sale.id))
+
+
 @router.get("/sales/{sale_id}")
 def sale_detail(sale_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    return _sale_page(ctx, sale_id, {})
+
+
+def _return_page(ctx: Ctx, sale_id, values: dict, errors: dict, status_code: int = 200):
+    ctx.actor.require(*returns.MANAGE)
     r = pos.receipt(ctx.db, ctx.actor, sale_id)
-    return render(ctx, "pos/sale.html", r=r, sale=r.sale, effect=pos.stock_effect(ctx.db, r.sale), errors={})
+    return render(ctx, "pos/return.html", status_code=status_code, r=r, sale=r.sale, left=returns.lines_left(ctx.db, r.sale),
+                  block=returns.blocker(ctx.db, r.sale), refunded=returns.refunded(ctx.db, r.sale.id),
+                  shift=shifts.current(ctx.db, ctx.actor), methods=pos.METHODS, values=values, errors=errors,
+                  new_id=values.get("id") or str(uuid.uuid4()), days=returns.RETURN_DAYS)
+
+
+@router.get("/sales/{sale_id}/return")
+def sale_return_form(sale_id: uuid.UUID, ctx: Ctx = Depends(user_ctx)):
+    return _return_page(ctx, sale_id, {"restock": True}, {})
+
+
+@router.post("/sales/{sale_id}/return")
+async def sale_return(sale_id: uuid.UUID, request: Request, ctx: Ctx = Depends(user_ctx)):
+    f = await form_dict(request)
+    f["restock"] = "restock" in f
+    data = {"id": f.get("id"), "reason": f.get("reason"), "method": f.get("method"), "reference": f.get("reference"),
+            "restock": f["restock"], "quantities": {k[4:]: v for k, v in f.items() if k.startswith("qty_")}}
+    try:
+        returns.create_return(ctx.db, ctx.actor, sale_id, data)
+    except Invalid as e:
+        ctx.db.rollback()
+        return _return_page(ctx, sale_id, f, e.errors, 422)
+    ctx.db.commit()
+    return redirect(ctx, f"/sales/{sale_id}#returns", ctx.t("ret.saved"))
 
 
 @router.post("/sales/{sale_id}/void")
@@ -151,9 +187,8 @@ async def sale_void(sale_id: uuid.UUID, request: Request, ctx: Ctx = Depends(use
     try:
         pos.void_sale(ctx.db, ctx.actor, sale_id, f.get("reason", ""))
     except Invalid as e:
-        r = pos.receipt(ctx.db, ctx.actor, sale_id)
-        return render(ctx, "pos/sale.html", status_code=422, r=r, sale=r.sale, effect=pos.stock_effect(ctx.db, r.sale),
-                      errors=e.errors)
+        ctx.db.rollback()
+        return _sale_page(ctx, sale_id, e.errors, 422)
     ctx.db.commit()
     return redirect(ctx, f"/sales/{sale_id}", ctx.t("sale.voided_ok"))
 

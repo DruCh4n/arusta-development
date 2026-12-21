@@ -191,4 +191,4 @@ def test_stock_pages_no_n_plus_1(client, store):
         _doc(cid, owner, "receive", branch_id=str(ids["main"]), product_ids=[str(ids["beans"]), str(ids["milk"])], quantities=["1", "2"])
     for u, n in few.items():
         assert count(u) == n, f"{u}: query count grew (N+1)"
-        assert n <= (18 if u == "/dashboard" else 12), (u, n)  # dashboard adds 4 fixed queries for sales KPIs
+        assert n <= (20 if u == "/dashboard" else 12), (u, n)  # dashboard adds fixed queries for sales KPIs and refunds

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "macros.html" import page_header, err, cls, aria with context %}
+{% block title %}{{ t("ret.title") }} · {{ sale.receipt_no }}{% endblock %}
+{% block content %}
+{% call page_header(t("ret.title"), sale.receipt_no ~ " · " ~ sale.sold_at|wib ~ " · " ~ r.branch.name) %}
+  <a href="/sales/{{ sale.id }}" class="btn-secondary">{{ t("common.back") }}</a>
+{% endcall %}
+{% if block %}
+<div class="card p-6 text-sm text-slate-700" role="status">{{ icon("no-symbol", "inline h-5 w-5 text-rose-600") }} {{ t(block, days=days) }}</div>
+{% else %}
+<form method="post" action="/sales/{{ sale.id }}/return" class="grid gap-6 lg:grid-cols-3" novalidate data-confirm="{{ t('ret.confirm') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="id" value="{{ new_id }}">
+  <section class="card p-6 lg:col-span-2">
+    <h2 class="mb-1 font-semibold text-slate-900">{{ t("ret.which") }}</h2>
+    <p class="mb-4 text-sm text-slate-500">{{ t("ret.which_help", days=days) }}</p>
+    {% if errors.get("lines") %}<p class="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">{{ t(errors.lines, days=days) }}</p>{% endif %}
+    <div class="overflow-x-auto"><table class="w-full text-sm">
+      <thead><tr class="text-left text-xs text-slate-500"><th class="py-2">{{ t("ret.item") }}</th><th class="py-2 text-right">{{ t("ret.sold") }}</th><th class="py-2 text-right">{{ t("ret.left") }}</th><th class="py-2 text-right">{{ t("ret.qty") }}</th></tr></thead>
+      <tbody class="divide-y divide-slate-100">
+      {% for x in left %}{% set key = "qty_" ~ x.line.id %}
+        <tr><td class="py-2"><span class="font-medium">{{ x.line.name }}</span><br><span class="text-xs text-slate-500 tabular-nums">{{ x.line.total|rupiah }}</span></td>
+          <td class="py-2 text-right tabular-nums">{{ x.line.quantity|qty }}</td>
+          <td class="py-2 text-right tabular-nums">{{ x.left|qty }}</td>
+          <td class="py-2 text-right">{% if x.left > 0 %}<label class="sr-only" for="{{ key }}">{{ t("ret.qty") }} {{ x.line.name }}</label>
+            <input class="input w-24 text-right" id="{{ key }}" name="{{ key }}" inputmode="decimal" value="{{ values.get(key, '') }}" placeholder="0">{% else %}<span class="chip-slate">{{ t("ret.all_back") }}</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    {% if refunded %}<p class="mt-3 text-sm text-slate-500">{{ t("ret.refunded_so_far") }}: <strong class="tabular-nums">{{ refunded|rupiah }}</strong> / {{ sale.total|rupiah }}</p>{% endif %}
+  </section>
+  <section class="card space-y-4 p-6">
+    <div><label class="label" for="reason">{{ t("ret.reason") }}</label>
+      <input class="{{ cls(errors, 'reason') }}" id="reason" name="reason" maxlength="300" required value="{{ values.get('reason', '') }}"{{ aria(errors, 'reason') }}>{{ err(errors, 'reason') }}</div>
+    <fieldset><legend class="label">{{ t("ret.method") }}</legend>
+      <div class="grid grid-cols-2 gap-2">{% for m in methods %}
+        <label class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200"><input type="radio" name="method" value="{{ m }}"{{ " checked" if values.get("method", "cash" if shift else "transfer") == m }}> {{ t("pay." ~ m) }}</label>
+      {% endfor %}</div>
+      {{ err(errors, 'method') }}
+      <p class="mt-1 text-xs text-slate-500">{{ t("ret.cash_help") if shift else t("ret.no_shift_help") }}</p></fieldset>
+    <div><label class="label" for="reference">{{ t("ret.reference") }}</label>
+      <input class="{{ cls(errors, 'reference') }}" id="reference" name="reference" maxlength="60" value="{{ values.get('reference', '') }}"{{ aria(errors, 'reference') }}>{{ err(errors, 'reference') }}
+      <p class="mt-1 text-xs text-slate-500">{{ t("ret.reference_help") }}</p></div>
+    <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="restock" class="mt-1"{{ " checked" if values.get("restock") }}>
+      <span><strong>{{ t("ret.restock") }}</strong><br><span class="text-slate-500">{{ t("ret.restock_help") }}</span></span></label>
+    <button class="btn-danger w-full" data-busy="{{ t('common.saving') }}">{{ icon("arrow-uturn-left") }}{{ t("ret.button") }}</button>
+  </section>
+</form>
+{% endif %}
+{% endblock %}
