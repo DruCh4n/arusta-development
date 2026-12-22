@@ -76,3 +76,34 @@ def test_long_sheet_is_cut_with_a_note(monkeypatch):
 
 def test_file_name():
     assert export.file_name("laporan", datetime(2026, 12, 1).date(), "SDR", "", 'x"; y') == "kasir-laporan-20261201-SDR-xy.xlsx"
+
+
+def test_workbook_writer_edge_cases():
+    """The hand-written .xlsx: odd text stays text, bad characters are dropped, titles are made valid and unique."""
+    import io
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    import openpyxl
+
+    from app.clock import WIB
+    from app.services.export import Sheet, workbook
+
+    cols = [("Teks", "text"), ("Uang", "money"), ("Qty", "qty"), ("Tanggal", "date"), ("Waktu", "datetime")]
+    rows = [("=SUM(A1:A9)", 1500, Decimal("2.5"), date(2026, 3, 1), datetime(2026, 3, 1, 23, 30, tzinfo=WIB)),
+            ("bell\x07 & <tag> \"q\"", None, Decimal("0"), None, None),
+            (12345, 0, Decimal("1000"), None, None)]
+    many = Sheet("x" * 40, [(f"K{i}", "int") for i in range(30)], [tuple(range(30))])
+    data = workbook([Sheet("Jual/Beli [1]", cols, rows), Sheet("jual beli  1 ", cols, []), many], "dipotong")
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    assert wb.sheetnames == ["Jual Beli  1", "jual beli  1 2", "x" * 31]
+    ws = wb.worksheets[0]
+    assert ws.freeze_panes == "A2" and ws["A1"].font.b
+    assert ws["A2"].value == "=SUM(A1:A9)" and ws["A2"].data_type == "s"       # never a formula
+    assert ws["A3"].value == 'bell & <tag> "q"' and ws["B3"].value is None
+    assert ws["A4"].value == "12345" and ws["A4"].data_type == "s"             # a text column stays text
+    assert (ws["B2"].value, ws["B2"].number_format) == (1500, "#,##0")
+    assert ws["C2"].value == 2.5 and ws["C4"].value == 1000
+    assert ws["D2"].value == datetime(2026, 3, 1) and ws["D2"].number_format == "dd-mm-yyyy"
+    assert ws["E2"].value == datetime(2026, 3, 1, 23, 30)                      # WIB wall clock
+    assert wb.worksheets[2]["AD1"].value == "K29" and wb.worksheets[2]["AD2"].value == 29

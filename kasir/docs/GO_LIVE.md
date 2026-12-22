@@ -28,6 +28,10 @@ Free hosting setup is in [DEPLOY_FREE.md](DEPLOY_FREE.md); this page is what to 
 - [ ] `KASIR_BACKUP_PASSPHRASE` is saved in your password manager **and** in GitHub. Without it, no backup can be opened.
 - [ ] **Actions → Kasir nightly backup** shows a green run from last night, with a `kasir-backup` artifact.
 - [ ] You did a restore test once (below) into a spare Supabase project, and the counts matched.
+  (The same steps were rehearsed on a laptop copy in December 2026: all 42 tables came back with identical counts
+  and both logins worked.)
+- [ ] Size check: a year of a busy 3-branch café (60,000 sales) is about 170 MB, so Supabase's free 500 MB lasts a
+  shop like that roughly 2½ years. Supabase → Database → shows the size.
 
 ## 4. In the shop
 

@@ -40,7 +40,8 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
 ## How it is put together
 
 - **Tenant isolation in the database.** Every tenant table has `company_id` and an RLS policy
-  `tenant_isolation` on `app.current_company_id()`. Each request transaction starts with
+  `tenant_isolation`: `company_id = (select app.current_company_id())` (the `select` makes Postgres read it once per
+  query, not once per row; a test checks every policy). Each request transaction starts with
   `set_config('app.company_id', …, true)` and `set_config('timezone', 'Asia/Jakarta', true)`
   (`app/db.py`). Composite foreign keys `(company_id, x_id)` make cross-company links impossible.
   Branch scope (a manager sees only their branches) is checked in `app/services/*`.
@@ -151,17 +152,24 @@ Jinja2 + HTMX + Alpine.js + Tailwind (built CSS committed, all browser files ven
   closed (rest never came) / cancelled (nothing came). Stock only goes up when goods are received: "Terima barang" opens
   the normal receive form filled with what is still missing, so short deliveries are just a smaller number. Late
   orders (past their date, still open) are flagged on the list.
-- **Excel export (no migration; adds `openpyxl`).** An "Excel" button on Sales (that day, voids included), Reports
+- **Excel export (no migration).** An "Excel" button on Sales (that day, voids included), Reports
   (one file: per day / branch / payment / hour / products / every transaction in the period), Stock, Stock movements,
   Attendance recap and Commission (summary + the sales behind it). Same filters and rights as the page (owners and
   managers). Money is a plain number with thousand separators so SUM works, dates are real dates (WIB), text is always
-  stored as text (a name like `=1+1` never becomes a formula), and a sheet stops at 50,000 rows with a note.
+  stored as text (a name like `=1+1` never becomes a formula), and a sheet stops at 50,000 rows with a note. The file
+  is written directly (`app/services/export.py`), so 50,000 rows take about 2–3 seconds.
 - **USB printer + cash drawer (no migration).** The printer button on the cashier screen connects a thermal
   printer once per device over USB (WebUSB), Serial/COM or Bluetooth (Chrome/Edge); the browser remembers it.
   Then every paid sale prints by itself, and the drawer plugged into the printer's DK port opens for cash payments
   only (ESC p kick sent before the receipt). Settings per device: paper 58/80 mm, auto print, drawer on cash.
   "Buka laci" opens the drawer without a sale and writes it to the activity log (queued on the tablet when offline)
   and to the shift page. Without a supported browser (e.g. Safari on iPhone) the browser print window still works.
+- **Safety check (migration 0018).** Library upgrades for known issues (FastAPI/Starlette, python-multipart),
+  stricter security headers (Content-Security-Policy, Permissions-Policy, HSTS in production), login redirects that
+  refuse `/\…` tricks, escaped chart tooltips, and a test that sweeps every route as a visitor and as staff. Speed
+  with a year of data (60,000 sales): security policies read the company once per query, new indexes on sales by
+  time and sale lines by sale, commission and the Excel files no longer total all history first. Busiest pages stay
+  under about 0.3 s; a full-year report takes 1–2 s.
 - **Variants (migration 0009).** A model (e.g. a frame) gets one product row per colour/size (`variant_of`,
   `variant_color`, `variant_size`), so every variant is an ordinary product for sales, stock documents, counts and
   reports, with its own stock, price, SKU and branch settings. "Add variants" on the model's page makes every

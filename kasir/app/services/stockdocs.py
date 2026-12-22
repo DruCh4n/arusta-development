@@ -5,7 +5,9 @@ Owners and managers only; managers for their own branches (a transfer needs the 
 """
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from typing import NamedTuple
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -218,9 +220,18 @@ def low_everywhere(db: Session, actor: Actor, limit: int = 20) -> list[tuple[Pro
     return [(p, b, Decimal(q)) for p, b, q in db.execute(stmt)]
 
 
+class Move(NamedTuple):
+    created_at: datetime
+    kind: str
+    quantity: Decimal
+    note: str | None
+    ref_type: str | None
+    ref_id: uuid.UUID | None
+
+
 @dataclass
 class MoveRow:
-    move: StockMovement
+    move: Move
     product: str
     unit: str
     who: str | None
@@ -233,13 +244,15 @@ def movements(db: Session, actor: Actor, branch_id: uuid.UUID, product_id: uuid.
     """Ledger history for a branch (optionally one product), newest first. Three queries."""
     actor.require(*MANAGERS)
     actor.require_branch(branch_id)
-    stmt = (select(StockMovement, Product.name, Product.unit, User.name)
+    # Only the fields the page and the Excel file show (a light row, not a full object: 50,000 rows for Excel).
+    stmt = (select(StockMovement.created_at, StockMovement.kind, StockMovement.quantity, StockMovement.note,
+                   StockMovement.ref_type, StockMovement.ref_id, Product.name, Product.unit, User.name)
             .join(Product, Product.id == StockMovement.product_id)
             .outerjoin(User, User.id == StockMovement.created_by)
             .where(StockMovement.branch_id == branch_id).order_by(StockMovement.id.desc()).limit(limit))
     if product_id:
         stmt = stmt.where(StockMovement.product_id == product_id)
-    rows = list(db.execute(stmt))
+    rows = [(Move(*r[:6]), *r[6:]) for r in db.execute(stmt)]
     from ..models import Sale  # local: avoid a cycle at import time
 
     sale_ids = {m.ref_id for m, *_ in rows if m.ref_type == "sale"}

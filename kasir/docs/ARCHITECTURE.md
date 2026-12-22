@@ -40,8 +40,9 @@ checks. That keeps a deploy to "one app + one database" — Docker on a laptop, 
 
 1. **Database roles.** `kasir_owner` owns the schema and runs migrations. `kasir_app`, the only login the web
    app has, holds `app_rw` grants, is not an owner and has no `BYPASSRLS` (`bootstrap` refuses to continue if it does).
-2. **Row-Level Security.** Every tenant table has `company_id` and policy `tenant_isolation` on
-   `app.current_company_id()`, read from `set_config('app.company_id', …, true)` that `app/db.py` runs at the
+2. **Row-Level Security.** Every tenant table has `company_id` and policy `tenant_isolation`:
+   `company_id = (select app.current_company_id())` (written as a sub-select so Postgres reads it once per query
+   and can use indexes; `tests/test_rls.py` checks every policy), read from `set_config('app.company_id', …, true)` that `app/db.py` runs at the
    start of every transaction. Forgetting a `where company_id = …` cannot leak data.
 3. **Composite foreign keys** `(company_id, x_id)`: a row can only point at rows of its own company.
 4. **Branch scope** (managers see only their branches) is checked in services; tests cover each page.

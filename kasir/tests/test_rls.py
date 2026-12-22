@@ -24,6 +24,11 @@ def test_runtime_login_cannot_bypass_rls(db):
     for t in tables:
         assert db.scalar(text("select relrowsecurity from pg_class where relname = :t"), {"t": t}), t
         assert db.scalar(text("select count(*) from pg_policies where tablename = :t and policyname = 'tenant_isolation'"), {"t": t}) == 1, t
+    # ...and reads the company once per query: (select app.current_company_id()), never per row (migration 0018).
+    slow = [r[0] for r in db.execute(text("""select tablename from pg_policies where policyname = 'tenant_isolation'
+        and not (qual like '%( SELECT app.current_company_id() AS current_company_id)%'
+                 and with_check like '%( SELECT app.current_company_id() AS current_company_id)%')"""))]
+    assert slow == [], "write new policies as company_id = (select app.current_company_id())"
 
 
 def test_no_company_sees_nothing(db, make_company):

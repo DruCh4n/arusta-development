@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..actor import Actor, Invalid
@@ -58,18 +58,23 @@ def _lo(d: date) -> datetime:
 
 def _earned(actor: Actor, start: date, end: date, branch_id: uuid.UUID | None):
     """(sale, earned_at, commission) for every sale that counts in the period. A subquery."""
-    last_pay = select(Payment.sale_id, func.max(Payment.created_at).label("at")).group_by(Payment.sale_id).subquery()
-    per_sale = select(SaleLine.sale_id, func.sum(SaleLine.commission).label("c")).group_by(SaleLine.sale_id).subquery()
-    earned_at = case((OpticalOrder.id.is_not(None), last_pay.c.at), else_=Sale.sold_at)
     lo = datetime.combine(start, time(0), WIB)
     hi = datetime.combine(end + timedelta(days=1), time(0), WIB)
+    # Totals per sale are worked out only for the sales that can count (correlated, so a year of history is
+    # not summed up first). A normal sale counts by its sale time, so the sale-time index narrows it; an
+    # optical order counts when its last payment came in, and there are few of those.
+    last_pay = (select(func.max(Payment.created_at)).where(Payment.company_id == Sale.company_id, Payment.sale_id == Sale.id)
+                .correlate(Sale).scalar_subquery())
+    per_sale = (select(func.coalesce(func.sum(SaleLine.commission), 0)).where(SaleLine.sale_id == Sale.id)
+                .correlate(Sale).scalar_subquery())
+    earned_at = case((OpticalOrder.id.is_not(None), last_pay), else_=Sale.sold_at)
     q = (select(Sale.id.label("sale_id"), Sale.cashier_id, Sale.receipt_no, Sale.branch_id, Sale.total,
-                earned_at.label("earned_at"), func.coalesce(per_sale.c.c, 0).label("commission"),
+                earned_at.label("earned_at"), per_sale.label("commission"),
                 OpticalOrder.id.label("order_id"))
          .outerjoin(OpticalOrder, OpticalOrder.sale_id == Sale.id)
-         .outerjoin(last_pay, last_pay.c.sale_id == Sale.id)
-         .outerjoin(per_sale, per_sale.c.sale_id == Sale.id)
-         .where(Sale.status == "completed", Sale.balance == 0, earned_at >= lo, earned_at < hi))
+         .where(Sale.status == "completed", Sale.balance == 0,
+                or_(and_(Sale.sold_at >= lo, Sale.sold_at < hi), OpticalOrder.id.is_not(None)),
+                earned_at >= lo, earned_at < hi))
     if branch_id:
         q = q.where(Sale.branch_id == branch_id)
     if not actor.all_branches:
@@ -81,9 +86,11 @@ def report(db: Session, actor: Actor, start: date, end: date, branch_id: uuid.UU
     """Per cashier: sales that count, their total and the commission. Highest commission first. One query."""
     actor.require(*MANAGE)
     e = _earned(actor, start, end, branch_id)
-    rows = db.execute(select(User.id, User.name, func.count(), func.coalesce(func.sum(e.c.total), 0),
-                             func.coalesce(func.sum(e.c.commission), 0))
-                      .join(User, User.id == e.c.cashier_id).group_by(User.id, User.name)).all()
+    # Totals per cashier first, names after: joining users first made Postgres re-read the sales once per user.
+    per = (select(e.c.cashier_id, func.count().label("n"), func.coalesce(func.sum(e.c.total), 0).label("rev"),
+                  func.coalesce(func.sum(e.c.commission), 0).label("com")).group_by(e.c.cashier_id).subquery())
+    rows = db.execute(select(User.id, User.name, per.c.n, per.c.rev, per.c.com)
+                      .join(User, User.id == per.c.cashier_id)).all()
     out = {uid: StaffRow(uid, name, n, int(rev), int(c)) for uid, name, n, rev, c in rows}
     # Returns made in the period take their commission (and the refund) back from the cashier who sold it.
     rq = (select(Sale.cashier_id, User.name, func.sum(SaleReturn.amount), func.sum(SaleReturn.commission))
