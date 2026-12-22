@@ -23,6 +23,11 @@ app = FastAPI(title="Kasir", docs_url=None, redoc_url=None, openapi_url=None, de
 app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
 
 
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; "
+       "manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.middleware("http")
 async def request_guard(request: Request, call_next):
     request.state.csrf_token = ensure_csrf_cookie(request)
@@ -35,6 +40,12 @@ async def request_guard(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")
+    # Scripts, styles, fonts and data only from Kasir itself. 'unsafe-inline'/'unsafe-eval' are needed by Alpine.js
+    # and the small page scripts; the rest still blocks loading code from, or sending data to, any other site.
+    response.headers.setdefault("Content-Security-Policy", CSP)
+    response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(self), microphone=(), payment=(), usb=(self), serial=(self)")
+    if settings.production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if getattr(request.state, "new_csrf", None):
         response.set_cookie(CSRF_COOKIE, request.state.new_csrf, max_age=60 * 60 * 24 * 30, path="/",
                             samesite="lax", secure=settings.production)

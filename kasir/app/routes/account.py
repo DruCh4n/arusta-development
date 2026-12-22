@@ -16,7 +16,9 @@ router = APIRouter()
 
 def _safe_next(nxt: str | None) -> str:
     """Only local paths: never redirect to another site."""
-    if not nxt or not nxt.startswith("/") or nxt.startswith("//") or urlparse(nxt).netloc:
+    # Browsers read "\\" as "/", so "/\\evil.com" would leave the site; control characters are never in our paths.
+    if (not nxt or not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt
+            or any(ord(c) < 32 or ord(c) == 127 for c in nxt) or urlparse(nxt).netloc):
         return "/"
     return nxt
 

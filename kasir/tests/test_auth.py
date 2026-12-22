@@ -82,8 +82,10 @@ def test_csrf_required(client, make_company):
 
 def test_next_redirect_stays_local(client, make_company):
     a = make_company()
-    r = post(client, "/login/email", {"email": a["email"], "password": a["password"], "next": "//evil.example/x"})
-    assert r.headers["location"] == "/dashboard"
+    for bad in ("//evil.example/x", "/\\evil.example", "/\\/evil.example", "/\tevil", "https://evil.example"):
+        r = post(client, "/login/email", {"email": a["email"], "password": a["password"], "next": bad})
+        assert r.headers["location"] == "/dashboard", bad
+        post(client, "/logout")
     post(client, "/logout")
     r = post(client, "/login/email", {"email": a["email"], "password": a["password"], "next": "/users"})
     assert r.headers["location"] == "/users"

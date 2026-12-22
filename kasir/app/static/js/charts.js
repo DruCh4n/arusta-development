@@ -7,6 +7,7 @@
     ramp: ['#f3f0ff', '#d4caff', '#b5a2fe', '#9070fb', '#6236f5', '#4420b1', '#22105a'],  // brand 50 → 950, light → dark
   };
   const FONT = '"Inter Variable", Inter, system-ui, sans-serif';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function money(lang) {
     const full = new Intl.NumberFormat('id-ID');
@@ -28,7 +29,8 @@
 
   function option(d) {
     const m = money(d.lang);
-    const tip = (label, value, extra) => `<div style="font-weight:600">${label}</div><div>${m.full(value)}</div>` + (extra ? `<div style="color:${C.muted}">${extra}</div>` : '');
+    // Tooltips are HTML: names come from the shop's own data (branch, product), so they are always escaped.
+    const tip = (label, value, extra) => `<div style="font-weight:600">${esc(label)}</div><div>${m.full(value)}</div>` + (extra ? `<div style="color:${C.muted}">${esc(extra)}</div>` : '');
     if (d.type === 'heatmap') {
       const max = Math.max(1, ...d.data.map((x) => x[2]));
       return {

@@ -94,3 +94,12 @@ def test_qty_filter_never_uses_e_notation():
     from app.web import qty
 
     assert [qty(Decimal(x)) for x in ("300.000", "-36.000", "18.500", "0.250", "10.00")] == ["300", "-36", "18.5", "0.25", "10"]
+
+
+def test_no_script_inside_title_blocks():
+    """A <script> in {% block title %} ends up as text in the browser tab (it happened once on the billing page)."""
+    import re
+    from pathlib import Path
+    bad = [str(f) for f in Path("app/templates").rglob("*.html")
+           if re.search(r"{%\s*block title\s*%}(?:(?!{%\s*endblock).)*<script", f.read_text(), re.S)]
+    assert bad == []

@@ -1,22 +1,7 @@
 {% extends "base.html" %}
 {% from "macros.html" import page_header, empty_state, err with context %}
 {% from "billing/_chips.html" import sub_chip, inv_chip with context %}
-{% block title %}{{ t("nav.billing") }}<script>
-document.addEventListener('alpine:init', () => {
-  Alpine.data('billForm', () => {
-    const d = JSON.parse(document.getElementById('bill-data').textContent);
-    return {
-      plan: d.plan, months: d.months,
-      total() {
-        const i = d.codes.indexOf(this.plan);
-        const v = i < 0 ? 0 : d.prices[i] * (d.factor[this.months] || 0);
-        return 'Rp ' + new Intl.NumberFormat('id-ID').format(v);
-      },
-    };
-  });
-});
-</script>
-{% endblock %}
+{% block title %}{{ t("nav.billing") }}{% endblock %}
 {% block content %}
 {% call page_header(t("nav.billing"), t("bill.subtitle")) %}{% endcall %}
 
