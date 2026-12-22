@@ -145,7 +145,7 @@ export const templatesPage: Page = {
           <td><input type="time" name="end_time" value="${t?.end_time?.slice(0, 5) ?? ''}" required></td>
           <td><input type="number" name="grace_minutes" min="0" max="120" value="${t?.grace_minutes ?? 10}"></td>
           <td><input type="number" name="break_minutes" min="0" max="120" step="5" value="${t?.break_minutes ?? 60}"></td>
-          <td><input type="color" name="color" value="${t?.color ?? '#2dd4bf'}"></td>
+          <td><input type="color" name="color" value="${t?.color ?? '#3b82f6'}"></td>
           <td><input type="checkbox" name="active" ${t?.active ?? true ? 'checked' : ''} aria-label="Active"></td>
           <td class="r"><button class="btn sm ${t ? '' : 'primary'}" data-save>${t ? 'Save' : 'Add'}</button></td></tr>`;
         list.innerHTML = `<table class="tbl edit"><thead><tr><th>Name</th><th>Start</th><th>End</th><th>Late grace (min)</th><th>Each break (min)</th><th>Colour</th><th>Active</th><th></th></tr></thead>

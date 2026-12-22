@@ -1,5 +1,5 @@
 // Network-first app shell. Never caches database, auth or storage calls.
-const CACHE = 'arusta-app-v2';
+const CACHE = 'arusta-app-v3';
 // Face-check models (~7 MB) never change for a given file name: cache-first, kept across app updates.
 const MODELS = 'arusta-models-v1';
 self.addEventListener('install', (e) => {
