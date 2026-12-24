@@ -1,7 +1,7 @@
 import './style.css';
 import { sb, q, loadMe, type Me, type Row } from './supa';
 import { esc, icon, guideBtn, toast, busy } from './ui';
-import { WEB_PAGES, type Ctx, type Page } from './web/pages';
+import { WEB_PAGES, areaOf, type Ctx, type Page } from './web/pages';
 import { PHONE_PAGES } from './m/pages';
 import { roleNameOf } from './web/roles';
 
@@ -88,10 +88,19 @@ function route() {
 // ── Web shell (desktop admin) ───────────────────────────────────────────
 function renderWeb(page: Page, params: URLSearchParams) {
   const me = ctx!.me;
-  const sections = [...new Set(WEB_PAGES.map((p) => p.section))];
+  const area = areaOf(page);
+  const mine = WEB_PAGES.filter((p) => me.pages.includes(p.key));
+  const firstOf = (a: string) => mine.find((p) => areaOf(p) === a);
+  const hrStart = firstOf('hr'), posStart = firstOf('pos');
+  const sw = hrStart && posStart
+    ? `<div class="area-switch" role="tablist" aria-label="Switch area">
+        <a role="tab" href="#/${hrStart.key}" class="${area === 'hr' ? 'on' : ''}" aria-selected="${area === 'hr'}">${icon('users')}HR</a>
+        <a role="tab" href="#/${posStart.key}" class="${area === 'pos' ? 'on' : ''}" aria-selected="${area === 'pos'}">${icon('receipt')}POS</a></div>`
+    : '';
+  const sections = [...new Set(mine.filter((p) => areaOf(p) === area).map((p) => p.section))];
   const nav = sections
     .map((sec) => {
-      const items = WEB_PAGES.filter((p) => p.section === sec && me.pages.includes(p.key));
+      const items = mine.filter((p) => areaOf(p) === area && p.section === sec);
       if (!items.length) return '';
       return `<div class="nav-sec">${esc(sec)}</div>` +
         items.map((p) => `<a href="#/${p.key}" class="nav-item ${p.key === page.key ? 'on' : ''}">${icon(p.icon)}<span>${esc(p.title)}</span><b class="badge" data-badge="${p.key}" hidden></b></a>`).join('');
@@ -99,7 +108,8 @@ function renderWeb(page: Page, params: URLSearchParams) {
     .join('');
   app.innerHTML = `<div class="shell">
     <aside class="side" id="side">
-      <a class="brand" href="#/home"><img src="./icon.svg" alt="" width="28" height="28"/><span>Arusta<small>Development</small></span></a>
+      <a class="brand" href="#/${(area === 'pos' ? posStart : hrStart)?.key ?? 'home'}"><img src="./icon.svg" alt="" width="28" height="28"/><span>Arusta<small>${area === 'pos' ? 'Development · POS' : 'Development'}</small></span></a>
+      ${sw}
       <nav>${nav}</nav>
       <div class="side-foot">
         ${me.employee_id ? `<a class="nav-item" href="#/m/home">${icon('phone')}<span>Phone app</span></a>` : ''}

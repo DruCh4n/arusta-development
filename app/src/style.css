@@ -515,3 +515,24 @@ label.inline .sel { width: auto; }
 .inc b { grid-column: 1 / -1; font-size: 14px; }
 .inc .tiny { grid-column: 1 / -1; }
 .reports-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+/* ---------- HR | POS switch and POS pages */
+.area-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 0 4px 14px; border-radius: 12px; background: var(--side-hover); border: 1px solid var(--side-line); }
+.area-switch a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border-radius: 9px; font-weight: 700; font-size: 13.5px; color: var(--side-ink); text-decoration: none; }
+.area-switch a .ic { width: 16px; height: 16px; }
+.area-switch a:hover { color: var(--side-strong); }
+.area-switch a.on { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.pos-kpis { grid-template-columns: repeat(4, 1fr); }
+.pos-steps { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 10px; }
+.pos-steps li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink-2); }
+.pos-steps li .ic { flex: none; color: var(--muted); margin-top: 1px; }
+.pos-steps li.done .ic { color: var(--ok); }
+.pos-steps li.done span { color: var(--muted); text-decoration: line-through; }
+.chk-row { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 6px; }
+.lbl { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.pin-in { font-size: 22px; letter-spacing: .4em; text-align: center; font-variant-numeric: tabular-nums; }
+.matrix tr.grp th { background: var(--card-2); text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+@media (max-width: 760px) { .pos-kpis { grid-template-columns: repeat(2, 1fr); } }
+.shop-code { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--mut-bg); color: var(--ink-2); font-size: 11.5px; font-weight: 700; letter-spacing: .04em; vertical-align: 1px; }
+.pos-set { grid-template-columns: 1.7fr 1fr; }
+@media (max-width: 1100px) { .pos-set { grid-template-columns: 1fr; } }

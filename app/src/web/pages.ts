@@ -14,6 +14,7 @@ import { promotionsPage, contractsPage, disciplinaryPage, assetsPage, offboardin
 import { recruitmentPage, onboardingPage, probationReviewsPage, contractDocsPage, outboxPage } from './hiring';
 import { faceChecksPage } from './setup-face';
 import { laborPage, payrollPage, baristaReportPage } from './reports';
+import { POS_PAGES } from '../pos/pages';
 import { serviceRecordPage, certificatesPage, birthdaysPage, baristaEmailsPage, headcountPage, completenessPage } from './people-reports';
 
 export interface Ctx {
@@ -28,6 +29,8 @@ export interface Page {
   icon: string;
   section: string;
   tab?: boolean;
+  /** Which side of the HR | POS switch the page lives on (HR when left out). */
+  area?: 'hr' | 'pos';
   render: (el: HTMLElement, ctx: Ctx, params: URLSearchParams) => void | Promise<void> | (() => void) | Promise<(() => void) | void>;
 }
 
@@ -39,7 +42,10 @@ export const WEB_PAGES: Page[] = [
   laborPage, payrollPage, baristaReportPage,
   serviceRecordPage, certificatesPage, birthdaysPage, baristaEmailsPage, headcountPage, completenessPage,
   storesPage, captainsPage, templatesPage, salesPage, employeesPage, departmentsPage, hoRolesPage, leaveTypesPage, claimTypesPage, holidaysPage, usersPage, rolesPage, faceChecksPage, auditPage,
+  ...POS_PAGES,
 ];
+
+export const areaOf = (p: Page) => p.area ?? 'hr';
 
 export const badgesChanged = () => window.dispatchEvent(new Event('arusta:badges'));
 

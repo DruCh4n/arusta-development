@@ -5,7 +5,7 @@ import { FIELD_LABEL } from './people';
 
 const DOC_KINDS = ['KTP', 'KK', 'NPWP card', 'BPJS card', 'Bank book', 'Diploma', 'Health certificate', 'Other'];
 import { roleNameOf } from './roles';
-import { WEB_PAGES, type Page } from './pages';
+import { WEB_PAGES, areaOf, type Page } from './pages';
 
 const POSITIONS = ['Captain', 'FT', 'JB', 'PT', 'Intern', 'HO'];
 const ROLES = ['admin', 'pt', 'ops_head', 'am', 'store_device', 'staff'];
@@ -222,7 +222,7 @@ export const rolesPage: Page = {
         const rows = await q<Row[]>(sb.from('role_page_access').select('*'));
         const has = (r: string, p: string) => rows.some((x) => x.role === r && x.page === p);
         list.innerHTML = `<table class="tbl matrix"><thead><tr><th>Page</th>${ROLES.filter((r) => r !== 'staff').map((r) => `<th>${esc(roleNameOf(r))}</th>`).join('')}</tr></thead><tbody>
-          ${WEB_PAGES.map((p) => `<tr><td>${icon(p.icon)} ${esc(p.title)}</td>${ROLES.filter((r) => r !== 'staff').map((r) => `<td><input type="checkbox" data-r="${r}" data-p="${p.key}" ${has(r, p.key) ? 'checked' : ''} ${!editable || (r === 'admin' && p.key === 'roles') ? 'disabled' : ''} aria-label="${esc(roleNameOf(r))} can open ${esc(p.title)}"></td>`).join('')}</tr>`).join('')}
+          ${WEB_PAGES.map((p, i) => `${i === 0 || areaOf(WEB_PAGES[i - 1]) !== areaOf(p) ? `<tr class="grp"><th colspan="${ROLES.length}">${areaOf(p) === 'pos' ? 'POS pages' : 'HR pages'}</th></tr>` : ''}<tr><td>${icon(p.icon)} ${esc(p.title)}</td>${ROLES.filter((r) => r !== 'staff').map((r) => `<td><input type="checkbox" data-r="${r}" data-p="${p.key}" ${has(r, p.key) ? 'checked' : ''} ${!editable || (r === 'admin' && p.key === 'roles') ? 'disabled' : ''} aria-label="${esc(roleNameOf(r))} can open ${esc(p.title)}"></td>`).join('')}</tr>`).join('')}
           </tbody></table><p class="muted small pad">Staff use the phone app only. ${editable ? '' : 'Only an Admin can change this.'}</p>`;
       } catch (e) { fail(list, e); }
     }

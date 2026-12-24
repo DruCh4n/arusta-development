@@ -37,6 +37,21 @@ Indonesia-hosted plan.
 | Face checks (spec 5.6): face match against the profile photo, liveness (random left/right head turn), anti-spoof (printed photo / screen), each Off / Shadow / Enforce with editable thresholds on **Face Checks**; results and the profile photo shown on Attendance Review; refused attempts listed | ✅ (needs a check on real phones: see the limits below) |
 | 5 · Reports: Labor Cost & IPLH (summary with charts, stores, store-days, baristas), Monthly Payroll Summary with store incentives shared by hours, Barista Report. Headcount & Turnover, HO probation assessment and Birthdays were already built in 4a/4b | ✅ (bounce scanner, Google Form import and the Lark birthday post don't apply: no email service, no Lark) |
 
+### POS inside Arusta Development (being built, step by step)
+
+The shop till is being rebuilt inside the app, behind an **HR | POS** switch at the top of the menu. Each side has
+its own menu; one login covers both. Shops are the HR stores, cashiers are the HR employees, and staff clock in with
+the HR clock-in (the POS has none). The standalone `kasir/` folder is kept as it was.
+
+| Step | Status |
+| --- | --- |
+| 1 · Base: HR \| POS switch, POS Today, Shop Settings (tax, service charge, rounding, payment methods, receipt text, POS on/off and shop type per store), Cashiers (can sell, discount limit, supervisor, 6-digit PIN stored as a bcrypt hash, 5 wrong PINs lock 15 min), Role Access for POS pages, optical demo shop (`0013_pos_base.sql`, `seed/pos_demo.sql`) | ✅ |
+| 2 · Products · 3 · Till · 4 · Offline + printer · 5 · Stock · 6 · Reports · 7 · Optical · 8 · Finish | to do |
+
+- POS demo data: `DEMO_PIN='……' scripts/seed-pos.sh` (the PIN is never committed; every demo cashier gets it).
+- `0014_access_fix.sql`: `can_employee()` now always answers true or false. Before, a login with no employee record
+  (an Area Manager or store device) got NULL for people outside its stores, which some functions let through.
+
 ### Rule decisions assumed (change them if the business says otherwise)
 
 - Late by more than one hour: paid from the next whole hour after the arrival (in 09:20 for 08:00 → paid from 10:00).

@@ -37,6 +37,24 @@ const PAY_RULES = [
 ];
 
 export const GUIDES: Record<string, Guide> = {
+  'pos-home': {
+    title: 'POS Today',
+    purpose: 'The POS side of Arusta Development: your shops, their cashiers and what is left to set up.',
+    how: ['Use the HR | POS switch at the top of the menu to move between the two sides. Each side has its own menu.', 'Getting started lists the setup steps; a ticked step is done.', 'The table shows each shop in your scope, whether POS is on, and how many cashiers have a PIN.'],
+    rules: ['Shops are the HR stores and cashiers are the HR employees: add or change them in HR.', 'Staff clock in with the HR clock-in. The POS has no separate clock-in.', 'Area Managers see only their own shops.'],
+  },
+  'pos-settings': {
+    title: 'Shop Settings',
+    purpose: 'Tax, service charge, payment methods and receipt text for the till, plus which shops use the POS.',
+    how: ['All shops (right): the business name, tax, service charge, rounding, payment methods and receipt footer used everywhere.', 'Shops (left): Edit a shop to switch POS on, choose its type (café, optical, retail), set its receipt line, or give it its own tax %.'],
+    rules: ['A shop’s own tax % replaces the all-shops tax for that shop; leave it empty to use the all-shops tax.', '“Prices include tax” means the menu price is what the customer pays; otherwise tax is added on top.', 'At least one payment method stays on.', 'Only an Admin or Ops Head can change settings. Every change is kept in the Audit Log.'],
+  },
+  'pos-cashiers': {
+    title: 'Cashiers',
+    purpose: 'Who can sell on the till, how much discount they can give, and their 6-digit PIN.',
+    how: ['Pick a shop or All my stores. Everyone working at a shop is listed.', 'Edit: allow selling, set the highest discount they can give alone, and (Admin / Ops Head) make them a supervisor.', 'Set PIN: type a 6-digit PIN twice and tell the person face to face.'],
+    rules: ['PINs are stored scrambled: nobody can read one back, not even an Admin. A forgotten PIN is replaced with Set PIN.', 'Easy PINs (one digit repeated, 123456, 654321 and other straight runs) are refused.', 'Five wrong PINs on the till lock that cashier for 15 minutes; a manager can Unlock sooner.', 'A supervisor approves bigger discounts, cancelled sales and returns with their own PIN.', 'Area Managers set up cashiers of their own shops; only an Admin or Ops Head makes supervisors.'],
+  },
   promotions: {
     title: 'Promotions',
     purpose: 'Move a barista up the ladder, or into a head-office role, with approval and a start date.',
