@@ -49,6 +49,24 @@ export const GUIDES: Record<string, Guide> = {
     how: ['All shops (right): the business name, tax, service charge, rounding, payment methods and receipt footer used everywhere.', 'Shops (left): Edit a shop to switch POS on, choose its type (café, optical, retail), set its receipt line, or give it its own tax %.'],
     rules: ['A shop’s own tax % replaces the all-shops tax for that shop; leave it empty to use the all-shops tax.', '“Prices include tax” means the menu price is what the customer pays; otherwise tax is added on top.', 'At least one payment method stays on.', 'Only an Admin or Ops Head can change settings. Every change is kept in the Audit Log.'],
   },
+  'pos-products': {
+    title: 'Products',
+    purpose: 'Everything the shops sell, and the ingredients and supplies they use.',
+    how: ['Filter by category, by Sold on the till or Ingredients & supplies, or search a name or code.', 'Add product: name, category, price, cost, unit, a photo or emoji.', 'Recipe: for a drink or dish, list the ingredients one sale uses (e.g. a latte: 18 g beans, 200 ml milk, 1 cup).', 'Versions: for frames, add each colour and size with its own code. The cashier picks the version on the till.', 'Excel downloads what is on screen (one row per version).'],
+    rules: ['Ingredients and supplies are products with “Count this in stock” and not sold on the till.', 'A recipe only uses counted products, and an ingredient cannot have a recipe of its own.', 'An item counted as it is (a croissant, a contact-lens box) has no recipe: the sale takes the item itself from stock.', 'A product with versions has no recipe; each version has its own stock. Empty version price or cost = the model’s.', 'Products are never deleted, because sales and stock point at them: switch them off instead. A version taken out of the list is switched off.', 'Costs are seen by managers only. Store tablets and staff never see them.', 'Only an Admin or Ops Head can change products. Every change is in the Audit Log.'],
+  },
+  'pos-categories': {
+    title: 'Categories',
+    purpose: 'The groups the till shows, in order, and which shop type sees each one.',
+    how: ['Add or edit a category: name, its place on the till, and whether every shop or only one shop type shows it.'],
+    rules: ['A café category stays off the optical shop’s till and the other way round.', 'Switching a category off hides its items from every till; the products are kept.'],
+  },
+  'pos-prices': {
+    title: 'Store Prices',
+    purpose: 'A shop’s own price for an item, or not selling it there at all.',
+    how: ['Pick a shop. Every item its till can sell is listed, by category (frame versions one by one).', 'Type a price to charge something different here; leave it empty for the normal price.', 'Untick “Sold here” to hide the item from this shop’s till. Save prices when done.'],
+    rules: ['Only shops with POS on are listed (Shop Settings).', 'Only an Admin or Ops Head can change prices; Area Managers can view them.', 'The till always uses these prices, checked again by the database when a sale is saved.'],
+  },
   'pos-cashiers': {
     title: 'Cashiers',
     purpose: 'Who can sell on the till, how much discount they can give, and their 6-digit PIN.',

@@ -46,7 +46,8 @@ the HR clock-in (the POS has none). The standalone `kasir/` folder is kept as it
 | Step | Status |
 | --- | --- |
 | 1 · Base: HR \| POS switch, POS Today, Shop Settings (tax, service charge, rounding, payment methods, receipt text, POS on/off and shop type per store), Cashiers (can sell, discount limit, supervisor, 6-digit PIN stored as a bcrypt hash, 5 wrong PINs lock 15 min), Role Access for POS pages, optical demo shop (`0013_pos_base.sql`, `seed/pos_demo.sql`) | ✅ |
-| 2 · Products · 3 · Till · 4 · Offline + printer · 5 · Stock · 6 · Reports · 7 · Optical · 8 · Finish | to do |
+| 2 · Products: categories per shop type, products with photo or emoji, cost (managers only), recipes (ingredients one sale uses), frame colour/size versions with their own code and stock, store prices and "not sold here", Excel; all changes through checked database functions; public `pos-products` photo bucket, unused uploads removed (`0015_pos_catalog.sql`) | ✅ |
+| 3 · Till · 4 · Offline + printer · 5 · Stock · 6 · Reports · 7 · Optical · 8 · Finish | to do |
 
 - POS demo data: `DEMO_PIN='……' scripts/seed-pos.sh` (the PIN is never committed; every demo cashier gets it).
 - `0014_access_fix.sql`: `can_employee()` now always answers true or false. Before, a login with no employee record

@@ -10,11 +10,12 @@ export const posHomePage: Page = {
     el.innerHTML = `<div data-body>${empty('Loading…')}</div>`;
     const body = el.querySelector<HTMLElement>('[data-body]')!;
     try {
-      const [stores, settings, cashiers, emps] = await Promise.all([
+      const [stores, settings, cashiers, emps, prods] = await Promise.all([
         posStores(ctx),
         q<Row[]>(sb.from('pos_settings').select('*')),
         q<Row[]>(sb.from('pos_cashiers').select(CASHIER_COLS)),
         q<Row[]>(sb.from('employees').select('id, home_store_id, active').eq('active', true)),
+        q<Row[]>(sb.from('pos_products').select('id').eq('active', true).eq('on_menu', true).limit(1)),
       ]);
       const on = stores.filter((s) => s.settings?.enabled);
       const storeOf = (id: string) => emps.find((e) => e.id === id)?.home_store_id;
@@ -29,7 +30,7 @@ export const posHomePage: Page = {
         { done: !!st, label: 'Shop settings: tax, service charge, payment methods, receipt text', link: 'pos-settings' },
         { done: on.length > 0, label: 'Switch POS on for your shops', link: 'pos-settings' },
         { done: ready > 0 && ready === sellers, label: 'Give every cashier a 6-digit PIN', link: 'pos-cashiers' },
-        { done: false, label: 'Add products and prices (next step of the build)', link: '' },
+        { done: prods.length > 0, label: 'Add products, recipes and prices', link: 'pos-products' },
         { done: false, label: 'Start selling on the shop tablet (coming with the till)', link: '' },
       ];
 

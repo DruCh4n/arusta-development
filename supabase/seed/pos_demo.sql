@@ -43,3 +43,88 @@ select e.id, e.position <> 'Intern', e.position = 'Captain', case when e.positio
 from employees e join stores s on s.id = e.home_store_id
 where e.active and e.kind = 'barista' and not s.is_test
 on conflict (employee_id) do nothing;
+
+-- ── Step 2: demo catalog ───────────────────────────────────────────────
+insert into pos_categories (name, shop_type, sort_order) values
+  ('Coffee', 'cafe', 1), ('Non-coffee', 'cafe', 2), ('Food', 'cafe', 3), ('Ingredients', 'cafe', 9),
+  ('Frames', 'optical', 1), ('Lenses', 'optical', 2), ('Contact lenses', 'optical', 3), ('Accessories', 'optical', 4)
+on conflict (name) do nothing;
+
+-- Ingredients and supplies (counted in stock, not sold on the till).
+insert into pos_products (category_id, name, sku, price, unit, on_menu, tracks_stock, min_stock, emoji)
+select (select id from pos_categories where name = 'Ingredients'), v.name, v.sku, 0, v.unit, false, true, v.min, v.emoji
+from (values
+  ('Espresso beans', 'ING-BEAN', 'g', 2000, '🫘'), ('Fresh milk', 'ING-MILK', 'ml', 5000, '🥛'),
+  ('Oat milk', 'ING-OAT', 'ml', 2000, '🌾'), ('Palm sugar syrup', 'ING-AREN', 'ml', 1000, '🍯'),
+  ('Matcha powder', 'ING-MATCHA', 'g', 300, '🍵'), ('Chocolate powder', 'ING-CHOC', 'g', 500, '🍫'),
+  ('Cup 12 oz', 'SUP-CUP12', 'pcs', 200, '🥤')
+) v(name, sku, unit, min, emoji)
+on conflict (sku) do nothing;
+
+-- Menu items. Croissant and banana bread are counted as they are (no recipe).
+insert into pos_products (category_id, name, sku, price, unit, on_menu, tracks_stock, min_stock, emoji)
+select (select id from pos_categories where name = v.cat), v.name, v.sku, v.price, 'pcs', true, v.track, v.min, v.emoji
+from (values
+  ('Coffee', 'Espresso', 'CF-ESP', 22000, false, 0, '☕'), ('Coffee', 'Americano', 'CF-AME', 25000, false, 0, '☕'),
+  ('Coffee', 'Cafe Latte', 'CF-LAT', 32000, false, 0, '🥛'), ('Coffee', 'Cappuccino', 'CF-CAP', 32000, false, 0, '☕'),
+  ('Coffee', 'Oat Latte', 'CF-OAT', 38000, false, 0, '🌾'), ('Coffee', 'Kopi Susu Gula Aren', 'CF-KSA', 28000, false, 0, '🧋'),
+  ('Non-coffee', 'Matcha Latte', 'NC-MAT', 35000, false, 0, '🍵'), ('Non-coffee', 'Chocolate', 'NC-CHO', 30000, false, 0, '🍫'),
+  ('Food', 'Butter Croissant', 'FD-CRO', 25000, true, 10, '🥐'), ('Food', 'Banana Bread', 'FD-BAN', 22000, true, 8, '🍌')
+) v(cat, name, sku, price, track, min, emoji)
+on conflict (sku) do nothing;
+
+insert into pos_recipe_items (product_id, component_id, quantity)
+select p.id, c.id, v.qty
+from (values
+  ('CF-ESP', 'ING-BEAN', 18), ('CF-ESP', 'SUP-CUP12', 1),
+  ('CF-AME', 'ING-BEAN', 18), ('CF-AME', 'SUP-CUP12', 1),
+  ('CF-LAT', 'ING-BEAN', 18), ('CF-LAT', 'ING-MILK', 200), ('CF-LAT', 'SUP-CUP12', 1),
+  ('CF-CAP', 'ING-BEAN', 18), ('CF-CAP', 'ING-MILK', 150), ('CF-CAP', 'SUP-CUP12', 1),
+  ('CF-OAT', 'ING-BEAN', 18), ('CF-OAT', 'ING-OAT', 200), ('CF-OAT', 'SUP-CUP12', 1),
+  ('CF-KSA', 'ING-BEAN', 18), ('CF-KSA', 'ING-MILK', 150), ('CF-KSA', 'ING-AREN', 25), ('CF-KSA', 'SUP-CUP12', 1),
+  ('NC-MAT', 'ING-MATCHA', 5), ('NC-MAT', 'ING-MILK', 200), ('NC-MAT', 'SUP-CUP12', 1),
+  ('NC-CHO', 'ING-CHOC', 25), ('NC-CHO', 'ING-MILK', 200), ('NC-CHO', 'SUP-CUP12', 1)
+) v(p, c, qty)
+join pos_products p on p.sku = v.p join pos_products c on c.sku = v.c
+on conflict do nothing;
+
+-- Optical: frame models with colour / size versions, lenses (made to order, no stock), contact lenses, accessories.
+insert into pos_products (category_id, name, sku, price, unit, on_menu, tracks_stock, min_stock, emoji)
+select (select id from pos_categories where name = v.cat), v.name, v.sku, v.price, v.unit, true, v.track, v.min, v.emoji
+from (values
+  ('Frames', 'Aero Square', 'FR-AERO', 850000, 'pcs', true, 1, '👓'), ('Frames', 'Classic Round', 'FR-ROUND', 650000, 'pcs', true, 1, '👓'),
+  ('Lenses', 'Single vision 1.56', 'LN-SV156', 450000, 'pair', false, 0, '🔍'), ('Lenses', 'Blue-cut 1.60', 'LN-BC160', 750000, 'pair', false, 0, '🔵'),
+  ('Lenses', 'Progressive 1.67', 'LN-PR167', 2500000, 'pair', false, 0, '🔭'),
+  ('Contact lenses', 'Monthly contact lenses (box of 6)', 'CL-MON6', 185000, 'box', true, 5, '👁️'),
+  ('Accessories', 'Lens cleaner spray', 'AC-SPRAY', 35000, 'pcs', true, 5, '🧴'), ('Accessories', 'Hard case', 'AC-CASE', 50000, 'pcs', true, 5, '🧳')
+) v(cat, name, sku, price, unit, track, min, emoji)
+on conflict (sku) do nothing;
+
+insert into pos_products (category_id, name, sku, price, unit, on_menu, tracks_stock, min_stock, emoji, variant_of, variant_color, variant_size)
+select m.category_id, m.name, v.sku, v.price, 'pcs', false, true, 1, m.emoji, m.id, v.color, v.size
+from (values
+  ('FR-AERO', 'FR-AERO-BK52', 'Black', '52', null::bigint), ('FR-AERO', 'FR-AERO-TT52', 'Tortoise', '52', null),
+  ('FR-AERO', 'FR-AERO-BK54', 'Black', '54', 900000),
+  ('FR-ROUND', 'FR-ROUND-GD49', 'Gold', '49', null), ('FR-ROUND', 'FR-ROUND-SV49', 'Silver', '49', null)
+) v(model, sku, color, size, price)
+join pos_products m on m.sku = v.model
+on conflict (sku) do nothing;
+
+-- Costs (managers see these; used for profit later).
+insert into pos_product_costs (product_id, cost)
+select p.id, v.cost from (values
+  ('ING-BEAN', 250), ('ING-MILK', 22), ('ING-OAT', 45), ('ING-AREN', 40), ('ING-MATCHA', 900), ('ING-CHOC', 120), ('SUP-CUP12', 1500),
+  ('FD-CRO', 11000), ('FD-BAN', 8000),
+  ('FR-AERO-BK52', 320000), ('FR-AERO-TT52', 320000), ('FR-AERO-BK54', 340000), ('FR-ROUND-GD49', 240000), ('FR-ROUND-SV49', 240000),
+  ('LN-SV156', 150000), ('LN-BC160', 280000), ('LN-PR167', 1100000), ('CL-MON6', 95000), ('AC-SPRAY', 12000), ('AC-CASE', 18000)
+) v(sku, cost) join pos_products p on p.sku = v.sku
+on conflict (product_id) do nothing;
+
+-- BSD City charges a little more for milk drinks; Kemang has no banana bread.
+insert into pos_store_prices (store_id, product_id, price, available)
+select s.id, p.id, v.price, v.avail from (values
+  ('BSD', 'CF-LAT', 34000::bigint, true), ('BSD', 'CF-CAP', 34000, true), ('BSD', 'CF-OAT', 40000, true),
+  ('KMG', 'FD-BAN', null, false)
+) v(store, sku, price, avail)
+join stores s on s.code = v.store join pos_products p on p.sku = v.sku
+on conflict do nothing;
