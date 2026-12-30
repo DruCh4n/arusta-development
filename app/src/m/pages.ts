@@ -392,7 +392,7 @@ const profile: Page = {
         const { error } = await sb.auth.updateUser({ password: pw });
         if (error) toast(error.message, 'bad'); else { toast('Password updated.'); (ev.target as HTMLFormElement).reset(); }
       });
-      el.querySelector('[data-out]')!.addEventListener('click', async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); });
+      el.querySelector('[data-out]')!.addEventListener('click', async () => { localStorage.removeItem('pragma.ctx'); await sb.auth.signOut(); location.hash = ''; location.reload(); });
     } catch (err) { fail(el, err); }
   },
 };

@@ -67,7 +67,9 @@ export const posSalesPage: Page = {
           ${rows.map((s) => `<tr class="${s.status === 'voided' ? 'off' : ''}"><td><button class="linkish" data-view="${s.id}"><b>${esc(s.number)}</b></button></td>
             <td>${esc(fmtTime(s.created_at).split(', ')[1] ?? '')}</td><td>${esc(s.shop)}</td><td>${esc(s.cashier)}</td><td>${esc(s.methods)}</td>
             <td class="r nowrap">${rp(s.total)}${Number(s.discount) ? `<div class="tiny muted">${Number(s.discount_pct)}% off</div>` : ''}</td>
-            <td>${s.status === 'voided' ? `<span class="pill bad" title="${esc(s.void_reason ?? '')}">Cancelled</span>` : s.refund ? `<span class="pill warn">Refund ${rp(s.refund)}</span>` : ''}</td></tr>`).join('')}</tbody></table>`
+            <td class="nowrap">${s.status === 'voided' ? `<span class="pill bad" title="${esc(s.void_reason ?? '')}">Cancelled</span>` : s.refund ? `<span class="pill warn">Refund ${rp(s.refund)}</span>` : ''}
+              ${s.sold_offline ? '<span class="pill info">Offline</span>' : ''}
+              ${s.price_mismatch ? `<span class="pill bad" title="The offline till charged ${esc(rp(s.till_total))}; the price list says ${esc(rp(s.total))}. Paid ${esc(rp(s.paid))}.">Price check</span>` : ''}</td></tr>`).join('')}</tbody></table>`
           : empty('No sales on this day.');
         list.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => showReceipt(b.dataset.view!)));
       } catch (e) { fail(list, e); }
@@ -76,7 +78,7 @@ export const posSalesPage: Page = {
     el.querySelector('[data-xls]')!.addEventListener('click', () => exportExcel(`sales-${dEl.value}`, 'Sales', rows.map((s) => ({
       Receipt: s.number, Time: fmtTime(s.created_at), Shop: s.shop, Cashier: s.cashier, Customer: s.customer_name, 'Subtotal (Rp)': s.subtotal,
       'Discount %': Number(s.discount_pct), 'Discount (Rp)': s.discount, 'Service (Rp)': s.service, [`Tax (Rp)`]: s.tax, 'Total (Rp)': s.total,
-      'Paid by': s.methods, 'Refund (Rp)': s.refund, Status: s.status === 'voided' ? 'Cancelled' : 'Completed', 'Cancel reason': s.void_reason ?? '',
+      'Paid by': s.methods, 'Refund (Rp)': s.refund, Status: s.status === 'voided' ? 'Cancelled' : 'Completed', 'Cancel reason': s.void_reason ?? '', 'Sold offline': s.sold_offline ? 'Yes' : '', 'Offline till total (Rp)': s.till_total ?? '', 'Price check': s.price_mismatch ? 'Yes' : '',
     }))));
     load();
   },

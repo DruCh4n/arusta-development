@@ -633,3 +633,10 @@ fieldset.sub legend { font-weight: 700; font-size: 13.5px; padding: 0 6px; color
 .rc-row { display: flex; justify-content: space-between; gap: 8px; } .rc-total { font-size: 15px; margin: 4px 0; } .rc-item { margin-bottom: 4px; }
 .rc-void { text-align: center; font-weight: 800; color: #b42318; border: 2px solid #b42318; border-radius: 6px; margin: 6px 0; letter-spacing: .1em; } .rc-ret { color: #b54708; }
 @media (max-width: 900px) { .till { grid-template-columns: 1fr; height: auto; } .till-grid { max-height: 52vh; } .till-cart { min-height: 420px; } }
+.rc-note { font-weight: 700; color: #b54708; margin-bottom: 4px; }
+.sync-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid transparent; }
+.sync-pill .ic { width: 15px; height: 15px; }
+.sync-pill.off { background: #fff4e5; color: #b54708; border-color: #fedf89; }
+.sync-pill.wait { background: var(--accent-soft); color: var(--accent); }
+.sync-pill.bad { background: #fdecec; color: #b42318; border-color: #fecdca; }
+.sync-pill[hidden] { display: none; }

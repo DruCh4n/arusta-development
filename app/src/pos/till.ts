@@ -3,7 +3,15 @@ import { sb, q, rpc, type Row } from '../supa';
 import { esc, icon, toast, modal, empty, busy, fail } from '../ui';
 import { setParams, type Page } from '../web/pages';
 import { posStores, rp, thumb, variantLabel, photoUrl, CASHIER_COLS, type PosStore } from './common';
-import { totals, METHODS, showReceipt, approverFields, readApprover, fmtTime } from './sale';
+import { totals, METHODS, showReceipt, approverFields, readApprover, fmtTime, type ReceiptData } from './sale';
+import { outbox, enqueue, dropQueued, isNetErr, syncOutbox, startSync, cachedRead } from './outbox';
+import { getCfg, saveCfg, connectUsb, testPrint, openDrawer, usbSupported } from './printer';
+
+// One live till at a time: window events (connection, outbox) refresh whichever till is on screen.
+let refreshTill: (() => void) | null = null;
+window.addEventListener('pragma-outbox', () => refreshTill?.());
+window.addEventListener('online', () => refreshTill?.());
+window.addEventListener('offline', () => refreshTill?.());
 
 interface Sess { session: string; employee_id: string; name: string; is_supervisor: boolean; max_discount_pct: number }
 interface Line { p: Row; model: Row | null; price: number; qty: number }
@@ -17,7 +25,7 @@ export const posTillPage: Page = {
     el.innerHTML = `<div class="till-wrap" data-root>${empty('Loading…')}</div>`;
     const root = el.querySelector<HTMLElement>('[data-root]')!;
     let stores: PosStore[] = [];
-    try { stores = (await posStores(ctx)).filter((s) => s.settings?.enabled); } catch (e) { return fail(root, e); }
+    try { stores = (await cachedRead('pragma.till.stores', () => posStores(ctx))).data.filter((s) => s.settings?.enabled); } catch (e) { return fail(root, e); }
     if (!stores.length) { root.innerHTML = empty('No shop in your list has POS on. Switch it on in Shop Settings.'); return; }
     let store = stores.find((s) => s.id === params.get('store')) ?? stores[0];
 
@@ -29,6 +37,9 @@ export const posTillPage: Page = {
     let approver: { id: string; pin: string } | null = null;
     let customer = '';
     let catFilter = '', term = '';
+    let offline = false;
+    const cacheKey = `pragma.till.cache.${store.id}`;
+    startSync();
 
     const taxPct = () => Number(store.settings?.tax_pct ?? g.tax_pct ?? 0);
     const supervisors = () => cashiers.filter((c) => c.is_supervisor && c.can_sell && c.pin_set_at);
@@ -39,13 +50,20 @@ export const posTillPage: Page = {
     async function call<T = Row>(fn: string, args: Row): Promise<T | null | undefined> {
       try { return await rpc<T>(fn, args); } catch (e) {
         const msg = (e as Error).message;
+        if (isNetErr(e)) { offline = true; syncPill(); toast('No internet. This needs a connection: try again when it is back.', 'bad'); return undefined; }
         toast(msg, 'bad');
         if (ENDED.test(msg)) { saveSess(null); draw(); }
         return undefined;
       }
     }
 
+    /** Loads the menu, cashiers and shift. Offline, the copy saved on this device is used. */
     async function load() {
+      const r = await cachedRead(cacheKey, async () => { await loadLive(); return { g, cashiers, cats, prods, sprices, shift }; });
+      ({ g, cashiers, cats, prods, sprices, shift } = r.data);
+      offline = r.offline;
+    }
+    async function loadLive() {
       const [gs, cs, emps, cat, pr, sp, sh] = await Promise.all([
         q<Row[]>(sb.from('pos_settings').select('*')),
         q<Row[]>(sb.from('pos_cashiers').select(CASHIER_COLS)),
@@ -78,9 +96,22 @@ export const posTillPage: Page = {
     function header(title: string, right = '') {
       return `<div class="till-bar"><div class="till-store">${icon('store')}${stores.length > 1
         ? `<select class="sel" data-store>${stores.map((s) => `<option value="${s.id}" ${s.id === store.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`
-        : `<b>${esc(store.name)}</b>`}<span class="muted small">${esc(title)}</span></div><div class="till-bar-r">${right}</div></div>`;
+        : `<b>${esc(store.name)}</b>`}<span class="muted small">${esc(title)}</span></div><div class="till-bar-r"><button class="sync-pill" data-sync hidden></button>${right}</div></div>`;
     }
+    const mine = () => outbox().filter((x) => x.store_id === store.id);
+    function syncPill() {
+      const b = root.querySelector<HTMLButtonElement>('[data-sync]');
+      if (!b) return;
+      const n = mine().length, bad = mine().filter((x) => x.error).length;
+      const off = offline || !navigator.onLine;
+      b.hidden = !off && !n;
+      b.className = `sync-pill ${bad ? 'bad' : off ? 'off' : 'wait'}`;
+      b.innerHTML = `${icon(off ? 'alert' : 'refresh')}${off ? 'Offline' : ''}${off && n ? ' · ' : ''}${n ? `${n} sale${n > 1 ? 's' : ''} ${bad ? 'need attention' : 'waiting to send'}` : ''}`;
+    }
+    refreshTill = () => { if (!root.isConnected) return; if (navigator.onLine && offline) { offline = false; } syncPill(); };
     function wireHeader() {
+      syncPill();
+      root.querySelector('[data-sync]')?.addEventListener('click', outboxBox);
       root.querySelector<HTMLSelectElement>('[data-store]')?.addEventListener('change', (e) => {
         setParams('pos-till', { store: (e.target as HTMLSelectElement).value });
         location.reload();
@@ -124,7 +155,10 @@ export const posTillPage: Page = {
           const r = await rpc<Row>('pos_till_login', { p_store: store.id, p_employee: c.employee_id, p_pin: input.value });
           if (r.error) { msg.textContent = r.error; msg.className = 'pin-msg bad'; input.value = ''; }
           else { saveSess({ session: r.session, employee_id: r.employee_id, name: r.name, is_supervisor: r.is_supervisor, max_discount_pct: Number(r.max_discount_pct) }); m.close(); draw(); }
-        } catch (e) { msg.textContent = (e as Error).message; msg.className = 'pin-msg bad'; input.value = ''; }
+        } catch (e) {
+          msg.textContent = isNetErr(e) ? 'No internet: PINs are checked online. Try again when the connection is back.' : (e as Error).message;
+          msg.className = 'pin-msg bad'; input.value = '';
+        }
         sending = false;
       }
       m.el.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => {
@@ -138,6 +172,7 @@ export const posTillPage: Page = {
     }
 
     async function lock() {
+      if ((offline || !navigator.onLine) && !confirm('No internet: after locking, nobody can sign in until the connection is back. Lock anyway?')) return;
       if (sess) await rpc('pos_till_logout', { p_session: sess.session }).catch(() => {});
       saveSess(null); cart = []; discountPct = 0; approver = null; customer = '';
       draw();
@@ -260,6 +295,7 @@ export const posTillPage: Page = {
         e.preventDefault();
         const v = Number(pct.value || 0);
         if (v < 0 || v > 100) return toast('Between 0 and 100%.', 'bad');
+        if (v > limit && (offline || !navigator.onLine)) return toast(`No internet: above ${limit}% needs a supervisor PIN, which is checked online.`, 'bad');
         if (v > limit) { const a = readApprover(form); if (!a) return; approver = a; } else approver = null;
         discountPct = v; m.close(); drawCart();
       });
@@ -312,15 +348,48 @@ export const posTillPage: Page = {
       }));
       addLine(on.includes('cash') ? 'cash' : on[0], t.total);
 
+      /** No connection: keep the sale on this device and give the customer an offline receipt. */
+      function queue(payments: Row[]) {
+        if (discountPct > sess!.max_discount_pct) { toast('No internet: a discount above your limit needs a supervisor PIN, which is checked online.', 'bad'); busy(okBtn, false); return; }
+        const paid = payments.reduce((a, x) => a + x.amount, 0);
+        enqueue({ client_id: clientId, store_id: store.id, session: sess!.session, created: new Date().toISOString(), total: t.total, cashier: sess!.name,
+          p: { offline: true, sold_at: new Date().toISOString(), client_id: clientId, expected_total: t.total, discount_pct: discountPct,
+            customer_name: customer, items: cart.map((l) => ({ product_id: l.p.id, quantity: l.qty })), payments } });
+        const d: ReceiptData = {
+          sale: { number: 'OFFLINE', created_at: new Date().toISOString(), status: 'completed', subtotal: t.subtotal, discount_pct: discountPct, discount: t.discount,
+            service_pct: g.service_pct, service: t.service, tax_name: g.tax_name, tax_pct: taxPct(), prices_include_tax: g.prices_include_tax, tax: t.tax,
+            rounding: t.rounding, total: t.total, paid, change: Math.max(0, paid - t.total), customer_name: customer },
+          items: cart.map((l) => ({ name: l.model?.name ?? l.p.name, variant: l.model ? variantLabel(l.p) : '', quantity: l.qty, unit_price: l.price, line_total: l.price * l.qty, returned_qty: 0 })),
+          payments, returns: [], store, storeSet: store.settings, g, cashier: sess!.name,
+          note: 'Offline receipt: the receipt number is given when the tablet is back online.',
+        };
+        offline = true;
+        m.close(); cart = []; discountPct = 0; approver = null; customer = '';
+        drawCart(); syncPill();
+        toast('No internet: the sale is saved on this tablet and sent when the connection is back.');
+        const change = Math.max(0, paid - t.total);
+        showReceipt(d, change ? `<span class="change-big">Change ${rp(change)}</span>` : '', { cash: true }).then((rm) => { rm.el.querySelector('.actions [data-close]')!.textContent = 'New sale'; });
+      }
+
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         busy(okBtn, true, 'Saving…');
-        const r = await call<Row>('pos_create_sale', { p_session: sess!.session, p: {
-          client_id: clientId, expected_total: t.total, discount_pct: discountPct,
-          approver_id: approver?.id ?? null, approver_pin: approver?.pin ?? null,
-          customer_name: customer, items: cart.map((l) => ({ product_id: l.p.id, quantity: l.qty })),
-          payments: amounts().filter((p) => p.amount > 0),
-        } });
+        const payments = amounts().filter((p) => p.amount > 0);
+        if (!navigator.onLine) return queue(payments);
+        let r: Row | undefined;
+        try {
+          r = await rpc<Row>('pos_create_sale', { p_session: sess!.session, p: {
+            client_id: clientId, expected_total: t.total, discount_pct: discountPct,
+            approver_id: approver?.id ?? null, approver_pin: approver?.pin ?? null,
+            customer_name: customer, items: cart.map((l) => ({ product_id: l.p.id, quantity: l.qty })), payments,
+          } });
+        } catch (err) {
+          if (isNetErr(err)) return queue(payments);
+          const msg = (err as Error).message;
+          toast(msg, 'bad'); busy(okBtn, false);
+          if (ENDED.test(msg)) { m.close(); saveSess(null); draw(); }
+          return;
+        }
         if (!r) { busy(okBtn, false); return; }
         if (r.error) {
           toast(r.error, 'bad'); m.close();
@@ -332,7 +401,7 @@ export const posTillPage: Page = {
         m.close();
         cart = []; discountPct = 0; approver = null; customer = '';
         drawCart();
-        const rm = await showReceipt(r.id, Number(r.change) ? `<span class="change-big">Change ${rp(r.change)}</span>` : '');
+        const rm = await showReceipt(r.id, Number(r.change) ? `<span class="change-big">Change ${rp(r.change)}</span>` : '', { cash: true });
         rm.el.querySelector('.actions [data-close]')!.textContent = 'New sale';
       });
     }
@@ -342,10 +411,13 @@ export const posTillPage: Page = {
       const m = modal('Till', `<div class="till-actions">
         <button class="btn" data-a="sales">${icon('list')}Sales this shift</button>
         <button class="btn" data-a="cash">${icon('swap')}Cash in / out</button>
-        <button class="btn" data-a="close">${icon('door')}Close shift</button></div>`);
+        <button class="btn" data-a="close">${icon('door')}Close shift</button>
+        <button class="btn" data-a="printer">${icon('receipt')}Printer &amp; drawer</button>
+        ${getCfg().mode === 'usb' ? `<button class="btn" data-a="drawer">${icon('box')}Open cash drawer</button>` : ''}</div>`);
       m.el.querySelectorAll<HTMLButtonElement>('[data-a]').forEach((b) => b.addEventListener('click', () => {
         m.close();
-        ({ sales: shiftSales, cash: cashBox, close: closeShift } as Record<string, () => void>)[b.dataset.a!]();
+        ({ sales: shiftSales, cash: cashBox, close: closeShift, printer: printerBox,
+          drawer: () => openDrawer().catch((e) => toast((e as Error).message, 'bad')) } as Record<string, () => void>)[b.dataset.a!]();
       }));
     }
 
@@ -431,6 +503,7 @@ export const posTillPage: Page = {
     }
 
     async function closeShift() {
+      if (mine().length) return toast(`${mine().length} offline sale(s) are still waiting to be sent. Close the shift after they are sent.`, 'bad');
       const sm = await call<Row>('pos_shift_summary', { p_shift: shift!.id });
       if (!sm) return;
       const by = sm.by_method ?? {}, ret = sm.returns ?? {};
@@ -459,6 +532,48 @@ export const posTillPage: Page = {
       });
     }
 
-    try { await load(); draw(); } catch (e) { fail(root, e); }
+    function outboxBox() {
+      const list = mine();
+      const m = modal('Offline sales on this tablet', `<p class="muted small">${offline || !navigator.onLine ? 'No internet right now. ' : ''}These sales were made without internet and are sent automatically when the connection is back.</p>
+        ${list.length ? `<table class="tbl"><tbody>${list.map((x) => `<tr><td>${esc(fmtTime(x.created))}<div class="tiny muted">${esc(x.cashier)}</div></td><td class="r">${rp(x.total)}</td>
+          <td>${x.error ? `<span class="bad-t small">${esc(x.error)}</span>` : '<span class="pill info">Waiting</span>'}</td>
+          <td class="r">${x.error ? `<button class="btn sm" data-drop="${x.client_id}">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table>` : empty('Nothing waiting.')}
+        <div class="actions"><button class="btn" data-close>Close</button><button class="btn primary" data-send ${list.length ? '' : 'disabled'}>Send now</button></div>`);
+      m.el.querySelector('[data-send]')?.addEventListener('click', async () => {
+        const r = await syncOutbox();
+        toast(navigator.onLine ? `${r.sent} sent${r.failed ? `, ${r.failed} need attention` : ''}.` : 'Still no internet.', r.failed ? 'bad' : 'ok');
+        m.close(); if (mine().length) outboxBox();
+      });
+      m.el.querySelectorAll<HTMLButtonElement>('[data-drop]').forEach((b) => b.addEventListener('click', () => {
+        if (!confirm('Remove this sale from the tablet? It will not be recorded. Only do this after writing it down for your manager.')) return;
+        dropQueued(b.dataset.drop!); m.close(); outboxBox();
+      }));
+    }
+
+    function printerBox() {
+      const c = getCfg();
+      const m = modal('Printer & drawer (this device)', `<form class="form">
+        <label>How to print<select name="mode" class="sel"><option value="browser" ${c.mode === 'browser' ? 'selected' : ''}>Browser print (any printer)</option>
+          <option value="usb" ${c.mode === 'usb' ? 'selected' : ''} ${usbSupported() ? '' : 'disabled'}>USB receipt printer (also opens the cash drawer)</option></select></label>
+        ${usbSupported() ? '' : '<p class="muted small">This browser cannot reach USB printers directly. Use Chrome on an Android tablet or a computer for USB printing and the cash drawer.</p>'}
+        <div class="row2"><label>Paper<select name="width" class="sel"><option value="58" ${c.width === 58 ? 'selected' : ''}>58 mm</option><option value="80" ${c.width === 80 ? 'selected' : ''}>80 mm</option></select></label>
+          <div><div class="lbl">USB printer</div><p class="small">${esc(c.name ?? 'Not connected')}</p></div></div>
+        <label class="chk"><input type="checkbox" name="auto" ${c.auto ? 'checked' : ''}> Print the receipt after every sale</label>
+        <label class="chk"><input type="checkbox" name="drawer" ${c.drawer ? 'checked' : ''}> Open the cash drawer for cash payments (USB printer with drawer)</label>
+        <div class="actions left"><button type="button" class="btn" data-connect ${usbSupported() ? '' : 'disabled'}>${icon('plus')}Connect USB printer</button>
+          <button type="button" class="btn" data-test>Test print</button>${c.mode === 'usb' ? '<button type="button" class="btn" data-drawer>Open drawer</button>' : ''}</div>
+        <div class="actions"><button class="btn primary" data-close>Done</button></div></form>`);
+      const form = m.el.querySelector<HTMLFormElement>('form')!;
+      const store_ = () => { const f = new FormData(form); saveCfg({ ...getCfg(), mode: (f.get('mode') as 'browser' | 'usb') ?? 'browser', width: Number(f.get('width')) === 80 ? 80 : 58, auto: !!f.get('auto'), drawer: !!f.get('drawer') }); };
+      form.addEventListener('change', store_);
+      form.addEventListener('submit', (e) => e.preventDefault());
+      form.querySelector('[data-connect]')?.addEventListener('click', async () => {
+        try { const n = await connectUsb(); toast(`Connected: ${n}`); m.close(); printerBox(); } catch (e) { if ((e as Error).name !== 'NotFoundError') toast((e as Error).message, 'bad'); }
+      });
+      form.querySelector('[data-test]')!.addEventListener('click', () => { store_(); testPrint().catch((e) => toast((e as Error).message, 'bad')); });
+      form.querySelector('[data-drawer]')?.addEventListener('click', () => openDrawer().catch((e) => toast((e as Error).message, 'bad')));
+    }
+
+    try { await load(); draw(); if (offline) toast('No internet: using the menu saved on this tablet.', 'bad'); } catch (e) { fail(root, e); }
   },
 };

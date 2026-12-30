@@ -41,10 +41,19 @@ function publicRoute(): boolean {
   return true;
 }
 
+// The last login's menu and shops, so the shop till still opens when the internet is down.
+const CTX_KEY = 'pragma.ctx';
+const offlineCtx = (): Ctx | null => { try { return JSON.parse(localStorage.getItem(CTX_KEY) ?? 'null'); } catch { return null; } };
+const netDown = (e?: unknown) => !navigator.onLine || e instanceof TypeError || /failed to fetch|networkerror|load failed|network request failed/i.test((e as Error)?.message ?? '');
+
 async function boot() {
   if (publicRoute()) return;
-  const { data } = await sb.auth.getSession();
-  if (!data.session) return renderLogin();
+  const { data } = await sb.auth.getSession().catch(() => ({ data: { session: null } }));
+  if (!data.session) {
+    const saved = offlineCtx();
+    if (saved && !navigator.onLine && localStorage.getItem('arusta.auth')) { ctx = saved; toast('No internet: using the copy saved on this device.', 'bad'); return route(); }
+    return renderLogin();
+  }
   try {
     const me = await loadMe();
     if (!me) {
@@ -58,8 +67,11 @@ async function boot() {
       stores: stores.filter((s) => s.active),
       scopeStores: stores.filter((s) => s.active && (hr || me.store_ids.includes(s.id))),
     };
+    localStorage.setItem(CTX_KEY, JSON.stringify(ctx));
     route();
   } catch (e) {
+    const saved = offlineCtx();
+    if (saved && netDown(e) && saved.me.user_id === data.session.user.id) { ctx = saved; toast('No internet: using the copy saved on this device.', 'bad'); return route(); }
     app.innerHTML = `<div class="center-msg"><p>${esc((e as Error).message)}</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
   }
 }
@@ -178,6 +190,7 @@ function wireShell() {
 }
 
 export async function signOut() {
+  localStorage.removeItem(CTX_KEY);
   await sb.auth.signOut();
   ctx = null;
   location.hash = '';
