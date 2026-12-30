@@ -39,7 +39,7 @@ const PAY_RULES = [
 export const GUIDES: Record<string, Guide> = {
   'pos-home': {
     title: 'POS Today',
-    purpose: 'The POS side of Arusta Development: your shops, their cashiers and what is left to set up.',
+    purpose: 'The POS side of Pragma: your shops, their cashiers and what is left to set up.',
     how: ['Use the HR | POS switch at the top of the menu to move between the two sides. Each side has its own menu.', 'Getting started lists the setup steps; a ticked step is done.', 'The table shows each shop in your scope, whether POS is on, and how many cashiers have a PIN.'],
     rules: ['Shops are the HR stores and cashiers are the HR employees: add or change them in HR.', 'Staff clock in with the HR clock-in. The POS has no separate clock-in.', 'Area Managers see only their own shops.'],
   },

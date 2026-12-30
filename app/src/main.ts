@@ -49,7 +49,7 @@ async function boot() {
     const me = await loadMe();
     if (!me) {
       await sb.auth.signOut();
-      return renderLogin('This login has no access to Arusta Development. Ask your People team.');
+      return renderLogin('This login has no access to Pragma. Ask your People team.');
     }
     const stores = await q<Row[]>(sb.from('stores').select('id, code, name, area, is_test, active').order('name'));
     const hr = ['admin', 'pt', 'ops_head'].includes(me.people_role);
@@ -108,7 +108,7 @@ function renderWeb(page: Page, params: URLSearchParams) {
     .join('');
   app.innerHTML = `<div class="shell">
     <aside class="side" id="side">
-      <a class="brand" href="#/${(area === 'pos' ? posStart : hrStart)?.key ?? 'home'}"><img src="./icon.svg" alt="" width="28" height="28"/><span>Arusta<small>${area === 'pos' ? 'Development · POS' : 'Development'}</small></span></a>
+      <a class="brand" href="#/${(area === 'pos' ? posStart : hrStart)?.key ?? 'home'}"><img src="./icon.svg" alt="" width="28" height="28"/><span>Pragma<small>${area === 'pos' ? 'POS' : 'HR'}</small></span></a>
       ${sw}
       <nav>${nav}</nav>
       <div class="side-foot">
@@ -156,7 +156,7 @@ function renderPhone(page: Page, params: URLSearchParams) {
   const tabs = PHONE_PAGES.filter((p) => p.tab);
   const manager = me.people_role !== 'staff' && me.people_role !== 'store_device';
   app.innerHTML = `<div class="phone-shell">
-    <header class="ptop"><div><small>${esc(page.key === 'home' ? greeting() : 'Arusta')}</small><h1>${esc(page.key === 'home' ? me.display_name.split(' ')[0] : page.title)}</h1></div>
+    <header class="ptop"><div><small>${esc(page.key === 'home' ? greeting() : 'Pragma')}</small><h1>${esc(page.key === 'home' ? me.display_name.split(' ')[0] : page.title)}</h1></div>
       ${guideBtn('m-' + page.key)}${manager && !isPhone() ? `<a class="icon-btn" href="#/home" title="Web version">${icon('monitor')}</a>` : ''}</header>
     <main class="pbody" id="page"></main>
     <nav class="ptabs">${tabs.map((p) => `<a href="#/m/${p.key}" class="${p.key === page.key ? 'on' : ''}">${icon(p.icon)}<span>${esc(p.title)}</span></a>`).join('')}</nav>
@@ -189,8 +189,8 @@ function renderLogin(msg = '') {
   app.innerHTML = `<div class="login">
     <form class="login-card">
       <img src="./icon.svg" alt="" width="44" height="44"/>
-      <h1>Arusta Development</h1>
-      <p class="muted">Schedules, clock-in and attendance. Sign in with the email your People team gave you.</p>
+      <h1>Pragma</h1>
+      <p class="muted">Schedules, clock-in, attendance and the shop till. Sign in with the email your People team gave you.</p>
       ${msg ? `<div class="note bad">${esc(msg)}</div>` : ''}
       <label>Email<input type="email" name="email" autocomplete="username" required /></label>
       <label>Password<input type="password" name="password" autocomplete="current-password" required minlength="8" /></label>

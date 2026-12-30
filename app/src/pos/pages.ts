@@ -1,4 +1,4 @@
-// The POS area of Arusta Development: its own menu behind the HR | POS switch.
+// The POS area of Pragma: its own menu behind the HR | POS switch.
 import { posHomePage } from './home';
 import { posSettingsPage } from './settings';
 import { posCashiersPage } from './cashiers';

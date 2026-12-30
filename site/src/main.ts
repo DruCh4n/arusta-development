@@ -2,10 +2,10 @@ import './style.css';
 
 /** Contact for "Request a demo". International format, no "+". */
 const WHATSAPP = '6282114412187';
-const BRAND = 'Arusta Development';
+const BRAND = 'Pragma';
 
 const ICONS: Record<string, string> = {
-  logo: '<path d="M4 20 12 4l8 16"/><path d="M7.5 13h9"/>',
+  logo: '<path d="M8 20V4h5.5a4.5 4.5 0 0 1 0 9H8"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',

@@ -325,7 +325,7 @@ function plusMonths(d: string | null, n: number) {
 /** After approving: the login password is shown once and never stored. */
 function showLogin(res: Row, r: Row) {
   if (res.login === 'created') {
-    const text = `Halo ${r.full_name}, welcome to Arusta! Your login for the Arusta app:\n${fullLink('')}\nEmail: ${res.email}\nPassword: ${res.password}\nPlease keep it private.`;
+    const text = `Halo ${r.full_name}, welcome to Arusta! Your login for the Pragma app:\n${fullLink('')}\nEmail: ${res.email}\nPassword: ${res.password}\nPlease keep it private.`;
     const m = modal('Approved · login created', `<div class="detail"><p>${esc(r.full_name)} is now in Employees with a first contract.</p>
       <div class="note warn">This password is shown <b>only once</b>. Send it now.</div>
       <div class="kv"><span>Email</span><b>${esc(res.email)}</b></div><div class="kv"><span>Password</span><b class="mono">${esc(res.password)}</b></div>

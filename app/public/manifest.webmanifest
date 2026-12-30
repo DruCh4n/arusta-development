@@ -1,6 +1,6 @@
 {
-  "name": "Arusta Development",
-  "short_name": "Arusta",
+  "name": "Pragma",
+  "short_name": "Pragma",
   "description": "Clock in, shifts and attendance.",
   "start_url": "./#/m/home",
   "scope": "./",

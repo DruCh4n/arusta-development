@@ -42,7 +42,7 @@ export const clockPage: Page = {
         const url = `${location.origin}${location.pathname}#/m/clock?c=${r.code}`;
         const svg = await QRCode.toString(url, { type: 'svg', margin: 1, width: 260, errorCorrectionLevel: 'M' });
         const m = modal(r.employee_name, `<div class="code-box"><div class="qr">${svg}</div>
-          <div class="code">${esc(r.code)}</div><p class="muted">${esc(r.shift_label)} · scan with your phone camera, or type the code in the Arusta app.</p>
+          <div class="code">${esc(r.code)}</div><p class="muted">${esc(r.shift_label)} · scan with your phone camera, or type the code in the Pragma app.</p>
           <p class="countdown" data-cd></p></div>`, { onClose: () => { clearInterval(t); load(); } });
         const end = Date.parse(r.expires_at);
         const cd = m.el.querySelector<HTMLElement>('[data-cd]')!;

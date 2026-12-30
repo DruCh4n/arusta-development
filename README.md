@@ -37,6 +37,12 @@ Indonesia-hosted plan.
 | Face checks (spec 5.6): face match against the profile photo, liveness (random left/right head turn), anti-spoof (printed photo / screen), each Off / Shadow / Enforce with editable thresholds on **Face Checks**; results and the profile photo shown on Attendance Review; refused attempts listed | ✅ (needs a check on real phones: see the limits below) |
 | 5 · Reports: Labor Cost & IPLH (summary with charts, stores, store-days, baristas), Monthly Payroll Summary with store incentives shared by hours, Barista Report. Headcount & Turnover, HO probation assessment and Birthdays were already built in 4a/4b | ✅ (bounce scanner, Google Form import and the Lark birthday post don't apply: no email service, no Lark) |
 
+### Brand name: Pragma
+
+The product is called **Pragma** (from the Greek *pragma*, "deed, business affairs"): the app, its phone icon and the
+pitch site show Pragma, with **Pragma HR** and **Pragma POS** on the two sides. "Arusta" stays as the sample company in
+the demo data and hiring forms. The web address and repository name are unchanged.
+
 ### POS inside Arusta Development (being built, step by step)
 
 The shop till is being rebuilt inside the app, behind an **HR | POS** switch at the top of the menu. Each side has
