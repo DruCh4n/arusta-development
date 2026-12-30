@@ -1,7 +1,8 @@
 import { sb, q, type Row } from '../supa';
 import { esc, icon, fail, toast, modal, busy, empty } from '../ui';
 import type { Page } from '../web/pages';
-import { posStores, SHOP_TYPES } from './common';
+import { posStores, SHOP_TYPES, photoUrl } from './common';
+import { shrink } from '../m/camera';
 
 export const posSettingsPage: Page = {
   key: 'pos-settings', title: 'Shop Settings', icon: 'store', section: 'Setup', area: 'pos',
@@ -25,6 +26,7 @@ export const posSettingsPage: Page = {
           <label class="chk"><input type="checkbox" name="prices_include_tax" ${s.prices_include_tax ? 'checked' : ''} ${dis}> Menu prices already include tax</label>
           <label>Round totals to<select name="rounding" class="sel" ${dis}>${[1, 100, 500, 1000].map((r) => `<option value="${r}" ${Number(s.rounding) === r ? 'selected' : ''}>${r === 1 ? 'No rounding' : `Nearest Rp ${r.toLocaleString('id-ID')}`}</option>`).join('')}</select></label>
           <div><div class="lbl">Payment methods</div><div class="chk-row">${pays.map(([k, l]) => `<label class="chk"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''} ${dis}> ${l}</label>`).join('')}</div></div>
+          <label>Bank transfer details shown on the till<textarea name="transfer_note" rows="2" maxlength="300" placeholder="Bank, account number and account name" ${dis}>${esc(s.transfer_note ?? '')}</textarea></label>
           <label>Receipt footer<input name="receipt_footer" value="${esc(s.receipt_footer ?? '')}" maxlength="200" ${dis}></label>
           ${editable ? `<div class="actions left"><button class="btn primary">Save</button></div>` : '<p class="muted small">Only an Admin or Ops Head can change these.</p>'}
         </form>`;
@@ -39,7 +41,7 @@ export const posSettingsPage: Page = {
               business_name: String(f.get('business_name')).trim(), tax_name: String(f.get('tax_name')).trim(),
               tax_pct: Number(f.get('tax_pct') || 0), service_pct: Number(f.get('service_pct') || 0),
               prices_include_tax: !!f.get('prices_include_tax'), rounding: Number(f.get('rounding')),
-              receipt_footer: String(f.get('receipt_footer')).trim(),
+              receipt_footer: String(f.get('receipt_footer')).trim(), transfer_note: String(f.get('transfer_note') ?? '').trim(),
               ...Object.fromEntries(pays.map(([k]) => [k, !!f.get(k)])),
             }).eq('id', true).select('id'));
             if (!rowsUpd.length) throw new Error('You are not allowed to change this.');
@@ -73,7 +75,27 @@ export const posSettingsPage: Page = {
         <label>Receipt line (address, phone)<input name="receipt_header" value="${esc(p?.receipt_header ?? '')}" maxlength="200"></label>
         <label>Tax % for this shop<input name="tax_pct" type="number" min="0" max="30" step="0.01" value="${p?.tax_pct ?? ''}" placeholder="Empty = ${companyTax}% like all shops"></label>
         <p class="muted small">Optical shops usually charge VAT (11%) instead of restaurant tax.</p>
+        <div><div class="lbl">QRIS code for this shop</div><div class="qris-edit"><div data-qr>${p?.qris_path ? `<img src="${photoUrl(p.qris_path)}" alt="QRIS" class="qris-img sm">` : '<span class="muted small">None yet</span>'}</div>
+          <label class="btn sm">${icon('camera')}Upload picture<input type="file" accept="image/*" data-qrfile hidden></label>
+          <button type="button" class="btn sm" data-noqr ${p?.qris_path ? '' : 'hidden'}>Remove</button></div>
+          <p class="muted tiny">The QRIS picture from your bank or payment provider. The till shows it when the customer pays by QRIS.</p></div>
         <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`);
+      let qris: string | null = p?.qris_path ?? null;
+      const qrBox = m.el.querySelector<HTMLElement>('[data-qr]')!;
+      const noQr = m.el.querySelector<HTMLButtonElement>('[data-noqr]')!;
+      noQr.addEventListener('click', () => { qris = null; noQr.hidden = true; qrBox.innerHTML = '<span class="muted small">None</span>'; });
+      m.el.querySelector<HTMLInputElement>('[data-qrfile]')!.addEventListener('change', async (e) => {
+        const file = (e.target as HTMLInputElement).files?.[0];
+        if (!file) return;
+        try {
+          const blob = await shrink(file, 900, 0.9);
+          const path = `qris/${crypto.randomUUID()}.jpg`;
+          const { error } = await sb.storage.from('pos-products').upload(path, blob, { contentType: 'image/jpeg' });
+          if (error) throw new Error(error.message);
+          qris = path; noQr.hidden = false;
+          qrBox.innerHTML = `<img src="${photoUrl(path)}" alt="QRIS" class="qris-img sm">`;
+        } catch (err) { toast((err as Error).message, 'bad'); }
+      });
       m.el.querySelector('form')!.addEventListener('submit', async (e) => {
         e.preventDefault();
         const f = new FormData(e.target as HTMLFormElement);
@@ -81,8 +103,9 @@ export const posSettingsPage: Page = {
         try {
           await q(sb.from('pos_store_settings').upsert({
             store_id: store.id, enabled: !!f.get('enabled'), shop_type: String(f.get('shop_type')),
-            receipt_header: String(f.get('receipt_header')).trim() || null, tax_pct: tax === '' ? null : Number(tax),
+            receipt_header: String(f.get('receipt_header')).trim() || null, tax_pct: tax === '' ? null : Number(tax), qris_path: qris,
           }));
+          if (p?.qris_path && p.qris_path !== qris) sb.storage.from('pos-products').remove([p.qris_path]).catch(() => {});
           toast(`${store.name} saved.`);
           m.close();
           load();

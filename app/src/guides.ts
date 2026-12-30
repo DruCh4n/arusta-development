@@ -49,6 +49,24 @@ export const GUIDES: Record<string, Guide> = {
     how: ['All shops (right): the business name, tax, service charge, rounding, payment methods and receipt footer used everywhere.', 'Shops (left): Edit a shop to switch POS on, choose its type (café, optical, retail), set its receipt line, or give it its own tax %.'],
     rules: ['A shop’s own tax % replaces the all-shops tax for that shop; leave it empty to use the all-shops tax.', '“Prices include tax” means the menu price is what the customer pays; otherwise tax is added on top.', 'At least one payment method stays on.', 'Only an Admin or Ops Head can change settings. Every change is kept in the Audit Log.'],
   },
+  'pos-till': {
+    title: 'Till',
+    purpose: 'Selling at the counter, on the shop tablet or any screen with access to the shop.',
+    how: ['Tap your name and enter your 6-digit PIN. Lock the till when you step away; the next cashier signs in with their own PIN.', 'At the start of the day, count the cash in the drawer and open the shift.', 'Tap items to add them. For frames, pick the colour and size. Use − and + to change amounts.', 'Add discount for the whole sale. Above your own limit, a supervisor picks their name and types their PIN.', 'Pay: choose cash, QRIS, transfer or card. Add more than one line to split the payment. Cash shows the change.', 'The receipt opens after each sale. Print it, or tap New sale.', 'Till menu → Sales this shift: reprint, return items or cancel a sale. Cash in / out for petty cash. Close shift at the end: count the drawer and enter it.'],
+    rules: ['The database prices every sale again from Products and Store Prices. If a price changed since the till loaded, nothing is saved and the cart shows the new price.', 'QRIS, transfer and card cannot be more than the total; only cash gives change.', 'Cancelling a whole sale is only for the open shift and needs a supervisor PIN. After that, or after a return, use Return.', 'A return pays back the items\' share of what the customer paid, discount included, from the open shift.', '5 wrong PINs lock that person for 15 minutes. A till session ends after 14 hours or when the shift closes.', 'Expected cash = start cash + cash payments − change + cash in − cash out − cash refunds.'],
+  },
+  'pos-sales': {
+    title: 'Sales',
+    purpose: 'Every sale of a day, per shop, with its receipt.',
+    how: ['Pick a shop (or all) and a day. Filter on cancelled sales if needed.', 'Tap a receipt number to see and print it.', 'Excel downloads what is on screen.'],
+    rules: ['Takings = completed sales minus refunds made that day.', 'Sales are never edited or deleted. Mistakes are fixed with a cancel or a return on the till, which keep who did it, who approved it and why.'],
+  },
+  'pos-shifts': {
+    title: 'Shifts & Cash',
+    purpose: 'Each shift: who opened and closed it, and whether the cash in the drawer matched.',
+    how: ['Pick a shop and a month. Tap a shop name to see the cash breakdown and every cash in / out.'],
+    rules: ['Short or over is shown when the counted cash differs from what should have been in the drawer.'],
+  },
   'pos-products': {
     title: 'Products',
     purpose: 'Everything the shops sell, and the ingredients and supplies they use.',
