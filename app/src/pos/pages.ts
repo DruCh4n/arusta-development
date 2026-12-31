@@ -6,5 +6,6 @@ import { posProductsPage, posCategoriesPage } from './products';
 import { posPricesPage } from './prices';
 import { posTillPage } from './till';
 import { posSalesPage, posShiftsPage } from './sales';
+import { posStockPage, posStockDocsPage, posPurchasePage } from './stock';
 
-export const POS_PAGES = [posHomePage, posTillPage, posSalesPage, posShiftsPage, posProductsPage, posCategoriesPage, posPricesPage, posCashiersPage, posSettingsPage];
+export const POS_PAGES = [posHomePage, posTillPage, posSalesPage, posShiftsPage, posStockPage, posStockDocsPage, posPurchasePage, posProductsPage, posCategoriesPage, posPricesPage, posCashiersPage, posSettingsPage];

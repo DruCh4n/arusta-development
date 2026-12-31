@@ -640,3 +640,18 @@ fieldset.sub legend { font-weight: 700; font-size: 13.5px; padding: 0 6px; color
 .sync-pill.wait { background: var(--accent-soft); color: var(--accent); }
 .sync-pill.bad { background: #fdecec; color: #b42318; border-color: #fecdca; }
 .sync-pill[hidden] { display: none; }
+/* POS stock */
+.tbl tr.click { cursor: pointer; }
+.tbl tr.click:hover { background: var(--card-2); }
+input.num { width: 110px; text-align: right; }
+.tbl.lines td { vertical-align: middle; }
+.tbl.lines select.sel { width: 100%; min-width: 220px; }
+.count-sheet { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.card.notice { border-color: #fedf89; background: #fffaeb; display: grid; gap: 8px; margin-bottom: 14px; }
+.card.notice .ic { width: 16px; height: 16px; vertical-align: -3px; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.low-list li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.low-list li:last-child { border-bottom: 0; }
+.tile.out { opacity: .45; }
+.tile .out-tag { position: absolute; top: 8px; right: 8px; background: #fdecec; color: #b42318; border-radius: 99px; font-size: 11px; font-weight: 700; padding: 2px 8px; }
+.tile { position: relative; }

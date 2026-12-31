@@ -31,6 +31,7 @@ export const posTillPage: Page = {
 
     let g: Row = {}, cashiers: Row[] = [], cats: Row[] = [], prods: Row[] = [], sprices: Row[] = [];
     let shift: Row | null = null;
+    let stockQ: Row[] = [], recipes: Row[] = [];
     let sess: Sess | null = null;
     let cart: Line[] = [];
     let discountPct = 0;
@@ -59,12 +60,13 @@ export const posTillPage: Page = {
 
     /** Loads the menu, cashiers and shift. Offline, the copy saved on this device is used. */
     async function load() {
-      const r = await cachedRead(cacheKey, async () => { await loadLive(); return { g, cashiers, cats, prods, sprices, shift }; });
+      const r = await cachedRead(cacheKey, async () => { await loadLive(); return { g, cashiers, cats, prods, sprices, shift, stockQ, recipes }; });
       ({ g, cashiers, cats, prods, sprices, shift } = r.data);
+      stockQ = r.data.stockQ ?? []; recipes = r.data.recipes ?? [];
       offline = r.offline;
     }
     async function loadLive() {
-      const [gs, cs, emps, cat, pr, sp, sh] = await Promise.all([
+      const [gs, cs, emps, cat, pr, sp, sh, stq, rec] = await Promise.all([
         q<Row[]>(sb.from('pos_settings').select('*')),
         q<Row[]>(sb.from('pos_cashiers').select(CASHIER_COLS)),
         q<Row[]>(sb.from('employees').select('id, full_name, position, home_store_id, active').eq('active', true)),
@@ -72,19 +74,34 @@ export const posTillPage: Page = {
         q<Row[]>(sb.from('pos_products').select('*').eq('active', true).order('name')),
         q<Row[]>(sb.from('pos_store_prices').select('*').eq('store_id', store.id)),
         q<Row[]>(sb.from('pos_shifts').select('*').eq('store_id', store.id).is('closed_at', null)),
+        q<Row[]>(sb.from('pos_stock').select('product_id, quantity').eq('store_id', store.id)),
+        q<Row[]>(sb.from('pos_recipe_items').select('product_id, component_id, quantity')),
       ]);
       g = gs[0] ?? {};
       cashiers = cs.flatMap((c): Row[] => { const e = emps.find((x) => x.id === c.employee_id); return e ? [{ ...c, name: e.full_name, position: e.position, home: e.home_store_id }] : []; })
         .sort((a, b) => a.name.localeCompare(b.name));
       const type = store.settings?.shop_type ?? 'cafe';
       cats = cat.filter((c) => !c.shop_type || c.shop_type === type);
-      prods = pr; sprices = sp; shift = sh[0] ?? null;
+      prods = pr; sprices = sp; shift = sh[0] ?? null; stockQ = stq; recipes = rec;
     }
 
     const spOf = (id: string) => sprices.find((x) => x.product_id === id);
     const priceOf = (p: Row, model: Row | null) => Number(spOf(p.id)?.price ?? p.price ?? model?.price ?? 0);
     const soldHere = (p: Row) => spOf(p.id)?.available !== false;
     const versionsOf = (p: Row) => prods.filter((v) => v.variant_of === p.id);
+    // Stock: how many of an item can still be made or sold here (the database checks again on every sale).
+    const counted = (id: string) => { const x = prods.find((p) => p.id === id); return !!x?.tracks_stock && !prods.some((v) => v.variant_of === id); };
+    const onHand = (id: string) => Number(stockQ.find((x) => x.product_id === id)?.quantity ?? 0);
+    function canMake(p: Row): number {
+      if (offline || !navigator.onLine) return Infinity;
+      let n = counted(p.id) ? onHand(p.id) : Infinity;
+      for (const r of recipes.filter((x) => x.product_id === p.id && counted(x.component_id))) n = Math.min(n, Math.floor(onHand(r.component_id) / Number(r.quantity)));
+      return n;
+    }
+    const left = (p: Row) => canMake(p) - (cart.find((l) => l.p.id === p.id)?.qty ?? 0);
+    async function refreshStock() {
+      try { stockQ = await q<Row[]>(sb.from('pos_stock').select('product_id, quantity').eq('store_id', store.id)); if (root.querySelector('[data-grid]')) drawGrid(); } catch { /* keep the last copy */ }
+    }
     /** What this shop's till sells: menu items in this shop type's categories, sold here. */
     function menu(): Row[] {
       return prods.filter((p) => p.on_menu && !p.variant_of && (!p.category_id || cats.some((c) => c.id === p.category_id))).filter((p) => {
@@ -227,7 +244,8 @@ export const posTillPage: Page = {
         const vs = versionsOf(p).filter(soldHere);
         const prices = vs.length ? vs.map((v) => priceOf(v, p)) : [priceOf(p, null)];
         const lo = Math.min(...prices), hi = Math.max(...prices);
-        return `<button class="tile" data-p="${p.id}">${thumb(p, 56)}<b>${esc(p.name)}</b><span>${lo === hi ? rp(lo) : `from ${rp(lo)}`}</span>${vs.length ? `<small>${vs.length} versions</small>` : ''}</button>`;
+        const out = vs.length ? vs.every((v) => canMake(v) < 1) : canMake(p) < 1;
+        return `<button class="tile ${out ? 'out' : ''}" data-p="${p.id}" ${out ? 'disabled title="Out of stock"' : ''}>${out ? '<span class="out-tag">Out</span>' : ''}${thumb(p, 56)}<b>${esc(p.name)}</b><span>${lo === hi ? rp(lo) : `from ${rp(lo)}`}</span>${vs.length ? `<small>${vs.length} versions</small>` : ''}</button>`;
       }).join('') : empty('Nothing on the menu matches.');
       grid.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.addEventListener('click', () => pick(prods.find((p) => p.id === b.dataset.p)!)));
     }
@@ -235,12 +253,14 @@ export const posTillPage: Page = {
     function pick(p: Row) {
       const vs = versionsOf(p);
       if (!vs.length) return add(p, null);
-      const m = modal(`${p.name}: pick a version`, `<div class="ver-pick">${vs.map((v) => `<button class="tile" data-v="${v.id}" ${soldHere(v) ? '' : 'disabled'}>
-        <b>${esc(variantLabel(v))}</b><span>${rp(priceOf(v, p))}</span><small>${esc(v.sku ?? '')}${soldHere(v) ? '' : ' · not sold here'}</small></button>`).join('')}</div>`);
+      const m = modal(`${p.name}: pick a version`, `<div class="ver-pick">${vs.map((v) => { const ok = soldHere(v) && canMake(v) >= 1; const n = canMake(v);
+        return `<button class="tile ${ok ? '' : 'out'}" data-v="${v.id}" ${ok ? '' : 'disabled'}>
+        <b>${esc(variantLabel(v))}</b><span>${rp(priceOf(v, p))}</span><small>${esc(v.sku ?? '')}${!soldHere(v) ? ' · not sold here' : n < 1 ? ' · out of stock' : n !== Infinity ? ` · ${n} left` : ''}</small></button>`; }).join('')}</div>`);
       m.el.querySelectorAll<HTMLButtonElement>('[data-v]').forEach((b) => b.addEventListener('click', () => { add(vs.find((v) => v.id === b.dataset.v)!, p); m.close(); }));
     }
 
     function add(p: Row, model: Row | null) {
+      if (left(p) < 1) { const n = canMake(p); toast(n < 1 ? `${model?.name ?? p.name} is out of stock here.` : `Only ${n} left in stock.`, 'bad'); return; }
       const l = cart.find((x) => x.p.id === p.id);
       if (l) l.qty = Math.min(999, l.qty + 1); else cart.push({ p, model, price: priceOf(p, model), qty: 1 });
       drawCart();
@@ -265,7 +285,7 @@ export const posTillPage: Page = {
           ${t.rounding ? `<div class="muted small"><span>Rounding</span><span>${rp(t.rounding).replace('Rp -', '−Rp ')}</span></div>` : ''}
           <div class="sum-total"><span>Total</span><span>${rp(t.total)}</span></div></div>
         <div class="cart-actions"><button class="btn" data-clear ${cart.length ? '' : 'disabled'}>Clear</button><button class="btn primary big" data-pay ${cart.length ? '' : 'disabled'}>Pay ${rp(t.total)}</button></div>`;
-      lines.querySelectorAll<HTMLButtonElement>('[data-inc]').forEach((b) => b.addEventListener('click', () => { const l = cart[Number(b.dataset.inc)]; l.qty = Math.min(999, l.qty + 1); drawCart(); }));
+      lines.querySelectorAll<HTMLButtonElement>('[data-inc]').forEach((b) => b.addEventListener('click', () => { const l = cart[Number(b.dataset.inc)]; if (left(l.p) < 1) return toast(`Only ${canMake(l.p)} left in stock.`, 'bad'); l.qty = Math.min(999, l.qty + 1); drawCart(); }));
       lines.querySelectorAll<HTMLButtonElement>('[data-dec]').forEach((b) => b.addEventListener('click', () => {
         const i = Number(b.dataset.dec); cart[i].qty -= 1; if (cart[i].qty <= 0) cart.splice(i, 1);
         if (!cart.length) { discountPct = 0; approver = null; }
@@ -387,6 +407,7 @@ export const posTillPage: Page = {
           if (isNetErr(err)) return queue(payments);
           const msg = (err as Error).message;
           toast(msg, 'bad'); busy(okBtn, false);
+          if (/Not enough/.test(msg)) refreshStock();
           if (ENDED.test(msg)) { m.close(); saveSess(null); draw(); }
           return;
         }
@@ -401,6 +422,7 @@ export const posTillPage: Page = {
         m.close();
         cart = []; discountPct = 0; approver = null; customer = '';
         drawCart();
+        refreshStock();
         const rm = await showReceipt(r.id, Number(r.change) ? `<span class="change-big">Change ${rp(r.change)}</span>` : '', { cash: true });
         rm.el.querySelector('.actions [data-close]')!.textContent = 'New sale';
       });

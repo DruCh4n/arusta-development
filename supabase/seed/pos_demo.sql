@@ -128,3 +128,36 @@ select s.id, p.id, v.price, v.avail from (values
 ) v(store, sku, price, avail)
 join stores s on s.code = v.store join pos_products p on p.sku = v.sku
 on conflict do nothing;
+
+-- ── Step 5: opening stock (test data) ──────────────────────────────────
+-- One "opening" document per shop, only when the shop has no stock yet. A few items start low to show the alerts.
+do $$
+declare s record; d uuid; r record; v_val bigint;
+begin
+  for s in select st.id, st.code, ps.shop_type from stores st join pos_store_settings ps on ps.store_id = st.id
+           where ps.enabled and not exists (select 1 from pos_stock where store_id = st.id) loop
+    insert into pos_stock_docs (number, kind, store_id, note)
+    values (pos_next_number('OPN-' || s.code), 'opening', s.id, 'Opening stock (demo)') returning id into d;
+    for r in select p.id, v.qty from (values
+        ('cafe', 'ING-BEAN', 6000), ('cafe', 'ING-MILK', 24000), ('cafe', 'ING-OAT', 6000), ('cafe', 'ING-AREN', 3000),
+        ('cafe', 'ING-CHOC', 2000), ('cafe', 'ING-MATCHA', 1000), ('cafe', 'SUP-CUP12', 600),
+        ('cafe', 'FD-CRO', case when s.code = 'SDR' then 6 else 24 end), ('cafe', 'FD-BAN', 12),
+        ('optical', 'FR-AERO-BK52', 3), ('optical', 'FR-AERO-TT52', 2), ('optical', 'FR-AERO-BK54', 1),
+        ('optical', 'FR-ROUND-GD49', 2), ('optical', 'FR-ROUND-SV49', 3),
+        ('optical', 'CL-MON6', 10), ('optical', 'AC-CASE', 15), ('optical', 'AC-SPRAY', 4)
+      ) v(shop, sku, qty) join pos_products p on p.sku = v.sku where v.shop = s.shop_type loop
+      insert into pos_stock_doc_items (doc_id, product_id, quantity, cost)
+      values (d, r.id, r.qty, coalesce((select cost from pos_product_costs where product_id = r.id), 0));
+      perform pos_stock_apply(s.id, r.id, r.qty, 'opening', null, d, true);
+    end loop;
+    select coalesce(sum(round(quantity * cost)), 0) into v_val from pos_stock_doc_items where doc_id = d;
+    update pos_stock_docs set value = v_val where id = d;
+  end loop;
+  insert into pos_suppliers (name, phone, note) values
+    ('Kopi Nusantara Roastery', '0812-0000-1101', 'Beans, weekly'),
+    ('Susu Segar Lembang', '0812-0000-1102', 'Fresh and oat milk, twice a week'),
+    ('Bakery Mentari', '0812-0000-1103', 'Croissant and banana bread, daily'),
+    ('Kemasan Jaya', '0812-0000-1104', 'Cups and lids'),
+    ('Optik Supply Indonesia', '0812-0000-1105', 'Frames, contact lenses, accessories')
+  on conflict (name) do nothing;
+end $$;
